@@ -348,12 +348,38 @@ class OpenPortePlugin
   {
     $integrations = $this->get_integrations();
 
-    return in_array("captcha", $integrations) || in_array("captcha_spamfilter", $integrations) || in_array("shortcode", $integrations);
+    return in_array("captcha", $integrations, true) || in_array("captcha_spamfilter", $integrations, true) || in_array("shortcode", $integrations, true);
   }
 
   public function random_secret()
   {
-    return bin2hex(random_bytes(12));
+    // 32 bytes → a 256-bit HMAC key. Only seeds NEW installs: add_option() is a
+    // no-op once the option exists, so existing secrets — and the challenges
+    // already signed with them — are left untouched.
+    return bin2hex(random_bytes(32));
+  }
+
+  /**
+   * Strictly decode a submitted token into an object, or null if malformed.
+   *
+   * Tokens are base64(JSON). Decoding defensively here lets the verify methods
+   * bail out before reading properties, instead of emitting PHP warnings
+   * ("Attempt to read property … on null/false") on every junk submission.
+   */
+  private function decode_payload($payload)
+  {
+    if (!is_string($payload) || $payload === '') {
+      return null;
+    }
+    $decoded = base64_decode($payload, true); // strict: reject non-base64 input
+    if ($decoded === false) {
+      return null;
+    }
+    $data = json_decode($decoded);
+    if (json_last_error() !== JSON_ERROR_NONE || !is_object($data)) {
+      return null;
+    }
+    return $data;
   }
 
   public function verify($payload, $hmac_key = null)
@@ -367,7 +393,15 @@ class OpenPortePlugin
 
       return false;
     }
-    $data = json_decode(base64_decode($payload));
+    $data = $this->decode_payload($payload);
+    if ($data === null) {
+      // Malformed token: fail closed (and fire the result hooks) without
+      // reaching the property reads in the verify_* methods below.
+      do_action('openporte_verify_result', false);
+      do_action_deprecated('altcha_verify_result', array(false), '1.27.0', 'openporte_verify_result');
+
+      return false;
+    }
     if (isset($data->verificationData)) {
       $result = $this->verify_server_signature($payload, $hmac_key);
     } else {
@@ -385,19 +419,41 @@ class OpenPortePlugin
     if ($hmac_key === null) {
       $hmac_key = $this->get_secret();
     }
-    $data = json_decode(base64_decode($payload));
+    $data = $this->decode_payload($payload);
+    if ($data === null
+      || !isset($data->algorithm, $data->verificationData, $data->signature)) {
+      return false;
+    }
     $alg_ok = ($data->algorithm === 'SHA-256');
     $calculated_hash = hash('sha256', $data->verificationData, true);
     $calculated_signature = hash_hmac('sha256', $calculated_hash, $hmac_key);
     // hash_equals: constant-time comparison so the HMAC can't be recovered via timing.
     $signature_ok = hash_equals($calculated_signature, $data->signature);
-    $verified = ($alg_ok && $signature_ok);
-    if ($verified) {
-      $this->spamfilter_result = array();
-      parse_str($data->verificationData, $this->spamfilter_result);
-      return $this->spamfilter_result['classification'] !== 'BAD';
+    if (!($alg_ok && $signature_ok)) {
+      return false;
     }
-    return $verified;
+    $this->spamfilter_result = array();
+    parse_str($data->verificationData, $this->spamfilter_result);
+    // Mirror verify_solution() and the ALTCHA reference (verified === true &&
+    // expire > now): a signed server payload is only valid while unexpired and
+    // explicitly verified. Each check is applied only when the backend supplies
+    // the field, so a minimal custom backend that omits them keeps working.
+    if (isset($this->spamfilter_result['expire'])) {
+      $expire = intval($this->spamfilter_result['expire'], 10);
+      if ($expire > 0 && $expire < time()) {
+        return false;
+      }
+    }
+    if (isset($this->spamfilter_result['verified'])) {
+      $verified_flag = strtolower((string) $this->spamfilter_result['verified']);
+      if (in_array($verified_flag, array('', '0', 'false', 'no'), true)) {
+        return false;
+      }
+    }
+    // Absent classification is treated as "not spam" (isset-guarded to avoid a
+    // warning); only an explicit BAD classification blocks the submission.
+    return !isset($this->spamfilter_result['classification'])
+      || $this->spamfilter_result['classification'] !== 'BAD';
   }
 
   public function verify_solution($payload, $hmac_key = null)
@@ -405,7 +461,11 @@ class OpenPortePlugin
     if ($hmac_key === null) {
       $hmac_key = $this->get_secret();
     }
-    $data = json_decode(base64_decode($payload));
+    $data = $this->decode_payload($payload);
+    if ($data === null
+      || !isset($data->algorithm, $data->salt, $data->number, $data->challenge, $data->signature)) {
+      return false;
+    }
     $salt_url = wp_parse_url($data->salt);
     if (isset($salt_url['query']) && !empty($salt_url['query'])) {
       parse_str($salt_url['query'], $salt_params);
@@ -549,47 +609,6 @@ class OpenPortePlugin
     $html = apply_filters('openporte_widget_html', $html, $mode, $language, $name);
     // Deprecated alias kept for back-compat; remove in a future release.
     return apply_filters_deprecated('altcha_widget_html', array($html, $mode, $language, $name), '1.27.0', 'openporte_widget_html');
-  }
-
-  function remove_private_keys($array, $ignore_fields = array())
-  {
-    $filtered = array();
-    foreach ($array as $key => $value) {
-      if (strpos($key, '_') !== 0 && !isset($ignore_fields[$key])) {
-        $filtered[$key] = $value;
-      }
-    }
-    return $filtered;
-  }
-
-  function sanitize_data($post)
-  {
-    $data = $this->flatten_post($post);
-    foreach ($data as $key => $value) {
-      $data[$key] = sanitize_text_field($value);
-    }
-    return $data;
-  }
-
-  function flatten_post($post_data, $prefix = '')
-  {
-    $result = array();
-    foreach ($post_data as $key => $value) {
-      if (is_array($value)) {
-        if ($prefix == '') {
-          $result = $result + $this->flatten_post($value, $prefix . $key);
-        } else {
-          $result = $result + $this->flatten_post($value, $prefix . '[' . $key . ']');
-        }
-      } else {
-        if ($prefix == '') {
-          $result[$prefix . $key . ''] = $value;
-        } else {
-          $result[$prefix . '[' . $key . ']' . ''] = $value;
-        }
-      }
-    }
-    return $result;
   }
 }
 

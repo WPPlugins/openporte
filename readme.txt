@@ -1,6 +1,6 @@
 === OpenPorte Spam Protection ===
 Tags: captcha, spam, anti-spam, anti-bot, gdpr
-Stable tag: 1.27.1
+Stable tag: 1.27.2
 Requires at least: 5.6
 Requires PHP: 8.0
 Tested up to: 7.0
@@ -18,6 +18,13 @@ self-hostable, privacy-friendly CAPTCHA alternative based on a proof-
 of-work mechanism — no cookies, no tracking, GDPR-friendly by design.
 
 For the list of contributors, refer to our GitHub project: [Contributors](https://github.com/jcberthon/openporte/graphs/contributors?from=1.6.2024).
+
+= AI-assisted development =
+
+AI-assisted project. Architecture, security decisions, and final review are
+mine; AI tools (Claude, Mistral, and others) help with drafting code, tests,
+translations, and documentation — without them, one person couldn't keep
+this fork alive.
 
 = Background =
 
@@ -44,6 +51,12 @@ See the Deprecations section for the full list of compatibility aliases and
 what they map to.
 
 == Upgrade Notice ==
+
+= 1.27.2 =
+Security-hardening release: defence-in-depth improvements to token and
+server-signature validation, a stronger HMAC signing key for new installs,
+and a few minor fixes. No exploitable vulnerabilities, no required action,
+no behavior change for existing installs.
 
 = 1.27.1 =
 Changes requested by the wordpress.org plugin review: renamed an internal
@@ -156,6 +169,16 @@ All source code for the plugin, and the ALTCHA widget is available on GitHub. In
 5. Floating UI Captcha
 
 == Changelog ==
+
+= 1.27.2 =
+This is a security-hardening release. None of these are exploitable vulnerabilities; they are defence-in-depth improvements with no change to normal behaviour.
+* Hardening: submitted verification tokens are now strictly validated before use, so malformed or junk submissions fail closed without emitting PHP warnings.
+* Hardening: signed server (spam-filter) responses are now only accepted while unexpired and explicitly verified, mirroring the proof-of-work path. Minimal custom backends that omit those fields keep working.
+* Hardening: new installs now generate a 256-bit HMAC signing key. Existing keys — and the challenges already signed with them — are left untouched.
+* Hardening: the inline widget-configuration script now hex-escapes its JSON so attribute values cannot break out of the `<script>` context.
+* Hardening: tightened the Formidable Forms autoloader class-name guard.
+* Fixed a typo in the settings field markup (`autcomplete="none"` became `autocomplete="off"`).
+* Removed dead code left over from the paid-SaaS removal.
 
 = 1.27.1 =
 * Renamed the Elementor form-field integration class to use the `OpenPorte_` prefix, as requested by the wordpress.org plugin review (avoids the reserved `Elementor` prefix). No behaviour change.

@@ -162,7 +162,7 @@ function openporte_wordpress_section_callback()
 {
   ?>
 
-    <p><?php echo esc_html__('Activate OpenPorte for the core Wordpress functionality:', 'openporte'); ?></p>
+    <p><?php echo esc_html__('Activate OpenPorte for the core WordPress functionality:', 'openporte'); ?></p>
 
   <?php
 }
@@ -181,7 +181,7 @@ function openporte_settings_field_callback(array $args)
     $value = 1;
   }
 ?>
-  <input autcomplete="none" class="regular-text"  <?php echo $custom === true ? ' data-custom-api' : ''; ?> <?php echo $spamfilter === true ? ' data-spamfilter' : ''; ?> type="<?php echo esc_attr($type); ?>" name="<?php echo esc_attr($name); ?>" id="<?php echo esc_attr($name); ?>" value="<?php echo esc_attr($value) ?>" <?php $type == "checkbox" ? checked(1, $setting, true) : "" ?>>
+  <input autocomplete="off" class="regular-text" <?php echo $custom === true ? ' data-custom-api' : ''; ?> <?php echo $spamfilter === true ? ' data-spamfilter' : ''; ?> type="<?php echo esc_attr($type); ?>" name="<?php echo esc_attr($name); ?>" id="<?php echo esc_attr($name); ?>" value="<?php echo esc_attr($value) ?>" <?php $type == "checkbox" ? checked(1, $setting, true) : "" ?>>
   <label class="description" for="<?php echo esc_attr($name); ?>"><?php echo esc_html($description); ?></label>
   <?php if ($hint) { ?>
   <div style="opacity:0.7;font-size:85%;margin-top:3px"><?php echo esc_html($hint); ?></div>
@@ -204,7 +204,7 @@ function openporte_settings_select_callback(array $args)
   <?php
     foreach ( $options as $opt_key => $opt_value ) {
       echo '<option value="' . esc_attr( $opt_key ) . '" '
-        . (in_array($opt_key, $spamfilter_options) ? ' data-spamfilter ' : '')
+        . (in_array($opt_key, $spamfilter_options, true) ? ' data-spamfilter ' : '')
         . selected($value, $opt_key, false )
         . '>' . esc_html($opt_value) . '</option>';
     }
