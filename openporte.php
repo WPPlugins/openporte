@@ -5,10 +5,10 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 /*
  * Plugin Name: OpenPorte Spam Protection
  * Description: OpenPorte is a free, open-source CAPTCHA alternative that offers robust spam and bot protection without using cookies, ensuring full GDPR compliance by design. A community-maintained fork of the ALTCHA Spam Protection plugin (v1).
- * Author: OpenPorte
- * Author URI: https://github.com/jcberthon/openporte
- * Version: 1.27.3
- * Stable tag: 1.27.3
+ * Author: OpenPorte Contributors
+ * Author URI: https://github.com/jcberthon/openporte/graphs/contributors
+ * Version: 1.28.0
+ * Stable tag: 1.28.0
  * Requires at least: 5.6
  * Requires PHP: 8.0
  * Tested up to: 7.0
@@ -28,6 +28,17 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 if ( defined( 'ALTCHA_VERSION' ) || function_exists( 'altcha_plugin_active' ) || defined( 'ALTCHA_PLUGIN_VERSION' ) || class_exists( 'AltchaPlugin' ) ) {
 
+	/**
+	 * Builds the ALTCHA-conflict explanation shown to administrators.
+	 *
+	 * Shared by the activation blocker and the admin notice below so the two
+	 * cannot drift apart. Returns HTML (the message embeds a link); callers are
+	 * responsible for escaping via wp_kses_post().
+	 *
+	 * @since 1.27.0
+	 *
+	 * @return string Translated message with an embedded link, unescaped.
+	 */
 	function openporte_conflict_message() {
 		return sprintf(
 			/* translators: %s: link to the OpenPorte plugin page. */
@@ -36,12 +47,35 @@ if ( defined( 'ALTCHA_VERSION' ) || function_exists( 'altcha_plugin_active' ) ||
 		);
 	}
 
-	// Block activation with a readable message instead of a fatal error.
+	/**
+	 * Blocks activation with a readable message instead of a fatal error.
+	 *
+	 * Registered only in the conflict branch: the file returns right after
+	 * this block, so the real activation hook (openporte_activate, further
+	 * down) is never registered. Activating while ALTCHA is active therefore
+	 * lands here and dies with the explanation, leaving the plugin inactive.
+	 *
+	 * @since 1.27.0
+	 * @since 1.28.0 The die screen links to the Plugins page instead of a
+	 *               browser history back link, which broke when activating
+	 *               straight from the plugin uploader (see #65).
+	 */
 	register_activation_hook( __FILE__, function () {
 		wp_die(
 			wp_kses_post( openporte_conflict_message() ),
 			esc_html__( 'OpenPorte cannot be activated', 'openporte' ),
-			array( 'back_link' => true )
+			array(
+				// A fixed destination, not `back_link`: that renders
+				// javascript:history.back(), which breaks when activating from
+				// the plugin uploader — the previous history entry is the
+				// upload POST's result, and re-navigating to it makes WordPress
+				// reject the re-submitted nonce as expired. The Plugins page is
+				// also where the requested action (deactivating ALTCHA) happens.
+				// self_admin_url() so a network-admin activation attempt lands
+				// on network/plugins.php on multisite.
+				'link_url'  => esc_url( self_admin_url( 'plugins.php' ) ),
+				'link_text' => esc_html__( 'Go to the Plugins page', 'openporte' ),
+			)
 		);
 	} );
 
@@ -53,10 +87,13 @@ if ( defined( 'ALTCHA_VERSION' ) || function_exists( 'altcha_plugin_active' ) ||
 	return;
 }
 
-define('OPENPORTE_VERSION', '1.27.3');
-define('OPENPORTE_WIDGET_VERSION', '2.2.2');
+define('OPENPORTE_VERSION', '1.28.0');
+// Authoritative version of the vendored widget. The string embedded in
+// public/altcha.min.js can lag (2.3.0 ships a bundle reporting 2.2.4 — upstream
+// did not rebuild dist/); see docs/agents/altcha-upstream.md.
+define('OPENPORTE_WIDGET_VERSION', '2.3.0');
 
-// Upstream ALTCHA widget attribution: the visible "Protected by ALTCHA" footer
+// Upstream ALTCHA widget acknowledgement: the visible "Protected by ALTCHA" footer
 // link. Intentionally points at altcha.org and is out of scope for the rebrand.
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Upstream-compat constant, intentionally kept.
 define('ALTCHA_WEBSITE', 'https://altcha.org/');
@@ -114,7 +151,12 @@ $openporte_shortcode = function ($attrs) {
   $plugin = OpenPortePlugin::$instance;
   $default = array(
     'language' => null,
-    'mode' => $plugin->get_integration_custom(),
+    // `mode` is a vestige of the pre-1.28 mode-string era: render_widget()
+    // never branches on it, it is only passed through to the widget filters.
+    // Read the option directly — get_integration_custom() is deprecated (#62)
+    // and would log a notice on every shortcode render. The whole `mode`
+    // plumbing is slated for cleanup in the next major release.
+    'mode' => get_option(OpenPortePlugin::$option_integration_custom),
   );
   $a = shortcode_atts($default, $attrs);
   return wp_kses($plugin->render_widget($a['mode'], true, $a['language']), OpenPortePlugin::$html_espace_allowed_tags);
@@ -132,6 +174,17 @@ add_shortcode('altcha', $openporte_shortcode);
 function openporte_activate()
 {
   openporte_migrate_legacy_options();
+  // Normalize AFTER the migration: it may have just imported legacy ALTCHA
+  // select-mode strings that the checkbox settings cannot represent.
+  openporte_normalize_integration_options();
+
+  // Is this a genuinely new site, or one that already has a configuration?
+  // Captured here — after the migration, before anything below is seeded — and
+  // keyed on the signing secret, which is the one option every configured site
+  // has: seeded by an earlier activation, or just imported from altcha_secret.
+  // A version-gated check would not do: openporte_version postdates the
+  // releases this has to recognise, and legacy ALTCHA never stored one.
+  $is_fresh_install = get_option(OpenPortePlugin::$option_secret, null) === null;
 
   // Seed defaults only when the option is absent (add_option is a no-op when it
   // already exists), so a freshly migrated or a pre-existing configuration is
@@ -139,10 +192,114 @@ function openporte_activate()
   // be regenerated, or previously issued challenges would stop verifying.
   add_option(OpenPortePlugin::$option_api, 'selfhosted');
   add_option(OpenPortePlugin::$option_api_custom_url, '');
-  add_option(OpenPortePlugin::$option_expires, '3600');
+  add_option(OpenPortePlugin::$option_expires, '300');
+  // Only a new install gets SHA-512. Any site that arrives here with a
+  // configuration is an upgrade and keeps SHA-256: every release before 1.28
+  // hardcoded it, and an external ALTCHA-compatible backend still serves it, so
+  // seeding SHA-512 would silently break verification in Custom API mode. This
+  // must be decided explicitly rather than left to get_algorithm()'s SHA-256
+  // fallback, because add_option() would materialise the row first and the
+  // fallback would never be reached. The two upgrade routes therefore agree:
+  // this one pins SHA-256, and a plugin update — which never runs the
+  // activation hook — leaves the option absent and falls back to it.
+  add_option(OpenPortePlugin::$option_algorithm, $is_fresh_install ? 'SHA-512' : 'SHA-256');
   add_option(OpenPortePlugin::$option_secret, OpenPortePlugin::$instance->random_secret());
-  add_option(OpenPortePlugin::$option_hidefooter, true);
-  add_option(OpenPortePlugin::$option_integration_custom, 'captcha');
+  // openporte_integration_custom is deliberately no longer seeded to 1 here:
+  // the Custom HTML integration is deprecated (#62), so new installs get the
+  // register_setting() default of 0.
+}
+
+/**
+ * Version-gated upgrade routine.
+ *
+ * Plugin updates do NOT re-run the activation hook, so value/schema migrations
+ * must run from plugins_loaded, gated by the stored plugin version. Every step
+ * in here must be idempotent: the gate re-opens on each version bump.
+ */
+function openporte_upgrade()
+{
+  $stored_version = get_option(OpenPortePlugin::$option_version);
+  if ($stored_version === OPENPORTE_VERSION) {
+    return;
+  }
+  openporte_normalize_integration_options();
+  // The spam filter is gone (issue #6): drop its orphaned option. The raw key
+  // is hardcoded on purpose — its static property was removed with the feature
+  // (same convention as the legacy altcha_* keys in the migration map).
+  delete_option('openporte_blockspam');
+  // Custom HTML is deprecated (#62): switch it off once when crossing 1.28.0.
+  // Most enabled values were never a user choice — upstream force-enabled the
+  // option on every activation since 1.9.2 — and it costs the widget scripts
+  // on every front-end page. Gated on the PRE-update stored version so that a
+  // deliberate re-enable through the still-functional settings toggle survives
+  // later upgrades. A missing stored version also passes the gate: releases
+  // before this option existed must be treated as "upgrading from old", and on
+  // a fresh 1.28.0 install writing 0 just materialises the default.
+  if (!is_string($stored_version) || version_compare($stored_version, '1.28.0', '<')) {
+    update_option(OpenPortePlugin::$option_integration_custom, 0);
+  }
+  update_option(OpenPortePlugin::$option_version, OPENPORTE_VERSION);
+}
+add_action('plugins_loaded', 'openporte_upgrade');
+
+/**
+ * Map legacy select-mode strings to the checkbox (0/1) integration options.
+ *
+ * Pre-1.28 the integration options stored a mode string. Every mode except
+ * 'spamfilter' (spam filter without captcha — feature removed in #6) showed
+ * and/or verified the captcha, so they map to 1. Exception: HTML Forms'
+ * 'shortcode' maps to 0 — that mode never auto-injected the widget, and
+ * hf_validate_form still verifies a shortcode-placed widget on its own, so 0
+ * preserves the exact legacy behavior.
+ *
+ * Contact Form 7's 'shortcode' maps to 1, not 0. Pre-1.28 that mode skipped
+ * auto-injection but still enforced verification: the wpcf7_spam filter listed
+ * 'shortcode' alongside 'captcha'. Mapping it to 0 would leave the shortcode
+ * still rendering a widget while silently accepting every submission — a form
+ * that looks protected and is not. Mapping to 1 keeps verification, and the
+ * shortcode guard in integrations/contact-form-7.php suppresses the injection
+ * when the form already renders its own widget, so these sites keep exactly
+ * their legacy behavior: one widget, still verified.
+ *
+ * Second exception: Custom HTML always maps to 0. The integration is
+ * deprecated (#62), and a legacy truthy value was rarely a user choice anyway:
+ * upstream force-enabled it on every activation since 1.9.2.
+ */
+function openporte_normalize_integration_options()
+{
+  $integration_keys = array(
+    OpenPortePlugin::$option_integration_coblocks,
+    OpenPortePlugin::$option_integration_contact_form_7,
+    OpenPortePlugin::$option_integration_custom,
+    OpenPortePlugin::$option_integration_elementor,
+    OpenPortePlugin::$option_integration_formidable,
+    OpenPortePlugin::$option_integration_forminator,
+    OpenPortePlugin::$option_integration_gravityforms,
+    OpenPortePlugin::$option_integration_woocommerce_login,
+    OpenPortePlugin::$option_integration_woocommerce_register,
+    OpenPortePlugin::$option_integration_woocommerce_reset_password,
+    OpenPortePlugin::$option_integration_html_forms,
+    OpenPortePlugin::$option_integration_wordpress_login,
+    OpenPortePlugin::$option_integration_wordpress_register,
+    OpenPortePlugin::$option_integration_wordpress_reset_password,
+    OpenPortePlugin::$option_integration_wordpress_comments,
+    OpenPortePlugin::$option_integration_wpdiscuz,
+    OpenPortePlugin::$option_integration_wpforms,
+    OpenPortePlugin::$option_integration_enfold_theme,
+  );
+
+  foreach ($integration_keys as $key) {
+    $value = get_option($key, null);
+    // Skip absent options (don't create rows), values that are already
+    // numeric (0/1 checkbox era), and '' which is falsy in both eras.
+    if (!is_string($value) || $value === '' || is_numeric($value)) {
+      continue;
+    }
+    $disable = ($value === 'spamfilter')
+      || ($key === OpenPortePlugin::$option_integration_html_forms && $value === 'shortcode')
+      || ($key === OpenPortePlugin::$option_integration_custom);
+    update_option($key, $disable ? 0 : 1);
+  }
 }
 
 /**
@@ -161,7 +318,6 @@ function openporte_migrate_legacy_options()
     OpenPortePlugin::$option_secret,
     OpenPortePlugin::$option_complexity,
     OpenPortePlugin::$option_expires,
-    OpenPortePlugin::$option_blockspam,
     OpenPortePlugin::$option_auto,
     OpenPortePlugin::$option_floating,
     OpenPortePlugin::$option_delay,

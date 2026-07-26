@@ -1,10 +1,10 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: OpenPorte Spam Protection 1.27.3\n"
+"Project-Id-Version: OpenPorte Spam Protection 1.28.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/openporte\n"
-"POT-Creation-Date: 2026-07-10T15:24:36+00:00\n"
-"PO-Revision-Date: 2026-06-08 00:00+0000\n"
-"Last-Translator: Mistral Vibe <vibe@mistral.ai>\n"
+"POT-Creation-Date: 2026-07-25T22:27:23+00:00\n"
+"PO-Revision-Date: 2026-07-25 00:00+0000\n"
+"Last-Translator: Gemma 4 + Crush 0.87.0 - signed-off by J-C Berthon\n"
 "Language-Team: Dutch <nl@li.org>\n"
 "Language: nl\n"
 "MIME-Version: 1.0\n"
@@ -13,7 +13,7 @@ msgstr ""
 "X-Domain: openporte\n"
 
 #. Plugin Name of the plugin
-#: openporte.php includes/admin.php:15
+#: openporte.php includes/admin.php:16
 msgid "OpenPorte Spam Protection"
 msgstr "OpenPorte Spam Protection"
 
@@ -31,29 +31,107 @@ msgstr ""
 "ALTCHA Spam Protection-plugin (v1)."
 
 #. Author of the plugin
-#: openporte.php admin/options.php:34 integrations/elementor/field.php:18
-msgid "OpenPorte"
-msgstr "OpenPorte"
+#: openporte.php
+msgid "OpenPorte Contributors"
+msgstr "OpenPorte Bijdragers"
 
 #. Author URI of the plugin
 #: openporte.php
-msgid "https://github.com/jcberthon/openporte"
-msgstr "https://github.com/jcberthon/openporte"
+msgid "https://github.com/jcberthon/openporte/graphs/contributors"
+msgstr "https://github.com/jcberthon/openporte/graphs/contributors"
 
-#: admin/options.php:35
+#: admin/healthcheck.php:48
+msgid "OpenPorte endpoint check:"
+msgstr "OpenPorte endpoint-controle:"
+
+#: admin/healthcheck.php:67
+msgid "API mode is Custom but no Challenge URL is configured."
+msgstr ""
+"De API-modus staat op Aangepast, maar er is geen Challenge-URL "
+"geconfigureerd."
+
+#. translators: %s is the connection error message
+#: admin/healthcheck.php:103
+#, php-format
+msgid "The Challenge URL is unreachable: %s"
+msgstr "De Challenge-URL is onbereikbaar: %s"
+
+#. translators: %d is the HTTP status code returned by the backend
+#: admin/healthcheck.php:114
+#, php-format
+msgid ""
+"The Challenge URL responded with HTTP %d instead of a challenge. Check the "
+"URL (including any apiKey parameter) and the backend's domain/origin "
+"restrictions."
+msgstr ""
+"De Challenge-URL reageerde met HTTP %d in plaats van een challenge. "
+"Controleer de URL (inclusief eventuele apiKey-parameter) en de domein-/"
+"herkomstbeperkingen van de backend."
+
+#: admin/healthcheck.php:124
+msgid ""
+"The Challenge URL did not return an ALTCHA challenge (JSON with algorithm, "
+"challenge, salt and signature fields expected)."
+msgstr ""
+"De Challenge-URL stuurde geen ALTCHA-challenge terug (JSON met velden voor "
+"algoritme, challenge, salt en handtekening verwacht)."
+
+#. translators: %s is the algorithm name reported by the backend
+#: admin/healthcheck.php:133
+#, php-format
+msgid "The backend issues challenges with the unsupported algorithm \"%s\"."
+msgstr ""
+"De backend geeft challenges uit met het niet-ondersteunde algoritme \"%s\"."
+
+#: admin/healthcheck.php:149
+msgid ""
+"The shared secret does not match the backend's HMAC secret — every form "
+"submission would fail verification. Copy the backend's HMAC secret into the "
+"Signing secret field."
+msgstr ""
+"Het gedeelde geheim komt niet overeen met het HMAC-geheim van de backend — "
+"elke formulierverzending zal de verificatie niet doorstaan. Kopieer het HMAC-"
+"geheim van de backend naar het veld 'Signing secret'."
+
+#. translators: %1$s is the algorithm used by the backend, %2$s the algorithm configured in OpenPorte
+#: admin/healthcheck.php:157
+#, php-format
+msgid ""
+"The backend issues %1$s challenges but the Algorithm setting is %2$s — form "
+"submissions would fail verification. Set Algorithm to %1$s."
+msgstr ""
+"De backend geeft %1$s-challenges uit, maar de instelling Algoritme staat op "
+"%2$s — formulierverzendingen zullen de verificatie niet doorstaan. Stel het "
+"Algoritme in op %1$s."
+
+#. translators: %s is the algorithm confirmed with the backend
+#: admin/healthcheck.php:167
+#, php-format
+msgid ""
+"The Challenge URL responds with a valid %s challenge and the shared secret "
+"matches."
+msgstr ""
+"De Challenge-URL reageert met een geldige %s-challenge en het gedeelde "
+"geheim komt overeen."
+
+#: admin/options.php:35 integrations/elementor/field.php:18
+msgid "OpenPorte"
+msgstr "OpenPorte"
+
+#: admin/options.php:36
 msgid "A Privacy-Friendly Captcha Alternative."
 msgstr "Een privacyvriendelijk CAPTCHA-alternatief."
 
-#: admin/options.php:39
+#: admin/options.php:40
 msgid "Do you like OpenPorte?"
 msgstr "Vind je OpenPorte leuk?"
 
-#: admin/options.php:42
+#: admin/options.php:43
 msgid "Review it!"
 msgstr "Beoordeel het!"
 
 #. translators: %1$s is the plugin version, and %2$s is the ALTCHA widget version
-#: admin/options.php:65
+#: admin/options.php:66
 #, php-format
 msgid ""
 "OpenPorte Spam Protection for WordPress, plugin version %1$s, ALTCHA widget "
@@ -63,390 +141,534 @@ msgstr ""
 "widget versie %2$s"
 
 #. translators: the placeholders are opening and closing tags for a link (<a> tag)
-#: admin/options.php:76
+#: admin/options.php:77
 msgid "Please rate OpenPorte on WordPress.org to help us get the word out."
 msgstr ""
 "Geef OpenPorte een beoordeling op WordPress.org om ons te helpen bekend te "
 "worden."
 
 #. translators: %1$s and %2$s are the opening and closing tags of a link to the ALTCHA project.
-#: admin/options.php:89
+#: admin/options.php:90
 #, php-format
 msgid "Powered by the %1$sALTCHA%2$s proof-of-work open-source project."
 msgstr "Aangedreven door het %1$sALTCHA%2$s proof-of-work open-source project."
 
-#: admin/options.php:96
+#: admin/options.php:97
 msgid "Star OpenPorte on GitHub!"
 msgstr "Ster OpenPorte op GitHub!"
 
-#. translators: the placeholders are opening and closing tags for bold
-#: admin/options.php:110
-#, php-format
-msgid ""
-"Both modes run without any external paid service. %1$sSelf-hosted%2$s "
-"generates challenges via the WordPress REST API. %3$sCustom%4$s lets you "
-"point to your own ALTCHA-compatible backend."
-msgstr ""
-"Beide modi werken zonder externe betaalde services. %1$sZelf gehost%2$s "
-"genereert uitdagingen via de WordPress REST API. %3$sAangepast%4$s laat je "
-"wijzen naar je eigen ALTCHA-compatibele backend."
+#: admin/options.php:109
+msgid "Choose the mode of operation for OpenPorte:"
+msgstr "Kies de modus van werking voor OpenPorte:"
 
 #. translators: the placeholders are opening and closing tags for bold
-#: admin/options.php:129
+#: admin/options.php:114
 #, php-format
-msgid ""
-"The Spam Filter acts on the classification returned by a %1$sCustom%2$s "
-"backend. It has no effect in %3$sSelf-hosted%4$s mode, which uses proof-of-"
-"work only."
+msgid "%1$sSelf-hosted%2$s generates challenges via the WordPress REST API."
+msgstr "%1$sZelf gehost%2$s genereert challenges via de WordPress REST API."
+
+#. translators: the placeholders are opening and closing tags for bold
+#: admin/options.php:122
+#, php-format
+msgid "%1$sCustom%2$s lets you point to your own ALTCHA-compatible backend."
 msgstr ""
-"De spamfilter werkt op basis van de classificatie die wordt geretourneerd "
-"door een %1$sAangepaste%2$s backend. Het heeft geen effect in %3$sZelf "
-"gehoste%4$s modus, die alleen proof-of-work gebruikt."
+"%1$sAangepast%2$s laat u wijzen naar uw eigen ALTCHA-compatibele backend."
 
-#: admin/options.php:146
-msgid "Customize the widget to fit your needs."
-msgstr "Pas de widget aan aan je behoeften."
+#: admin/options.php:128
+msgid "Both modes run without any external paid service."
+msgstr "Beide modi werken zonder externe betaalde services."
 
-#: admin/options.php:155
-msgid "Activate OpenPorte for these integrations:"
-msgstr "Activeer OpenPorte voor deze integraties:"
+#: admin/options.php:138
+msgid "Customise the widget look and feel to fit your needs."
+msgstr "Pas de vormgeving van de widget aan aan uw behoeften."
 
+#: admin/options.php:147
+msgid "Activate OpenPorte for the core WordPress functionalities."
+msgstr "Activeer OpenPorte voor de kernfunctionaliteiten van WordPress."
+
+#. translators: the placeholder will be replaced with the shortcode
+#: admin/options.php:150
+#, php-format
+msgid "Use %s shortcode anywhere in your HTML, Post, or Page content."
+msgstr "Gebruik de %s shortcode overal in uw HTML-, bericht- of paginhoud."
+
+#: admin/options.php:161
+msgid "Activate OpenPorte for these integrations."
+msgstr "Activeer OpenPorte voor deze integraties."
+
+#. translators: the placeholder will be replaced with the shortcode
 #: admin/options.php:164
-msgid "Activate OpenPorte for the core WordPress functionality:"
-msgstr "Activeer OpenPorte voor de kern WordPress-functionaliteit:"
+#, php-format
+msgid "Use %s shortcode anywhere in your integrated plugins content."
+msgstr ""
+"Gebruik de %s shortcode overal in de inhoud van uw geïntegreerde plug-ins."
 
-#: includes/admin.php:16
+#: admin/options.php:260 admin/options.php:262 admin/options.php:413
+#: admin/options.php:415
+msgid "Show"
+msgstr "Tonen"
+
+#: admin/options.php:261 admin/options.php:414
+msgid "Hide"
+msgstr "Verbergen"
+
+#: admin/options.php:477
+msgid "5 minutes"
+msgstr "5 minuten"
+
+#: admin/options.php:478
+msgid "30 minutes"
+msgstr "30 minuten"
+
+#: admin/options.php:479
+msgid "1 hour"
+msgstr "1 uur"
+
+#: admin/options.php:493 includes/settings.php:145
+msgid "Custom"
+msgstr "Aangepast"
+
+#: includes/admin.php:17
 msgid "OpenPorte Anti-spam"
 msgstr "OpenPorte Anti-spam"
 
-#: includes/admin.php:35
+#: includes/admin.php:36
 msgid "Settings"
 msgstr "Instellingen"
 
-#: includes/core.php:298 integrations/enfold-theme.php:56
+#: includes/core.php:323 integrations/enfold-theme.php:58
 msgid "Verification failed. Try again later."
 msgstr "Verificatie mislukt. Probeer het later opnieuw."
 
 #. translators: %1$s and %2$s are the opening and closing tags for a link (<a> tag)
-#: includes/core.php:301
+#: includes/core.php:326
 #, php-format
 msgid "Protected by %1$sALTCHA%2$s"
-msgstr "Protected by %1$sALTCHA%2$s"
+msgstr "Beschermd door %1$sALTCHA%2$s"
 
-#: includes/core.php:305
+#: includes/core.php:330
 msgid "I'm not a robot"
 msgstr "Ik ben geen robot"
 
-#: includes/core.php:306
+#: includes/core.php:331
 msgid "Verified"
 msgstr "Geverifieerd"
 
-#: includes/core.php:307
+#: includes/core.php:332
 msgid "Verifying..."
-msgstr "Verifieeren..."
+msgstr "Verifiëren..."
 
-#: includes/core.php:308
+#: includes/core.php:333
 msgid "Verifying... please wait."
-msgstr "Verifieeren... een moment geduld."
+msgstr "Verifiëren... een moment geduld."
 
 #. translators: Displayed inside a <noscript> block when the visitor's browser has JavaScript disabled; the ALTCHA widget cannot function without it.
-#: includes/core.php:603
+#: includes/core.php:680
 msgid "This form requires JavaScript!"
 msgstr "Dit formulier vereist JavaScript!"
 
-#: includes/settings.php:210
+#: includes/settings.php:129
 msgid "General"
 msgstr "Algemeen"
 
-#: includes/settings.php:217
+#: includes/settings.php:136
 msgid "API Mode"
 msgstr "API-modus"
 
-#: includes/settings.php:223
+#: includes/settings.php:142
 msgid ""
-"Select the API mode. Use Self-hosted for the built-in WordPress REST API, or "
+"Select the API Mode. Use Self-hosted for the built-in WordPress REST API, or "
 "Custom to point to your own ALTCHA-compatible backend."
 msgstr ""
 "Selecteer de API-modus. Gebruik Zelf gehost voor de ingebouwde WordPress "
-"REST API, of Aangepast om te wijzen naar je eigen ALTCHA-compatibele backend."
+"REST API, of Aangepast om te wijzen naar uw eigen ALTCHA-compatibele backend."
 
-#: includes/settings.php:225
+#: includes/settings.php:144
 msgid "Self-hosted"
 msgstr "Zelf gehost"
 
-#: includes/settings.php:226
-msgid "Custom"
-msgstr "Aangepast"
-
-#: includes/settings.php:233
+#: includes/settings.php:154
 msgid "Challenge URL"
-msgstr "Uitdaging-URL"
+msgstr "Challenge-URL"
 
-#: includes/settings.php:240
-msgid "Configure your custom Challenge URL."
-msgstr "Configureer je aangepaste Uitdaging-URL."
+#: includes/settings.php:162
+msgid ""
+"Only available when API Mode is set to Custom.<br/>The URL is made up of the "
+"domain and path to your <strong>custom ALTCHA-compatible backend</strong>, "
+"and optionally an API key (it starts with <code>gk_</code>)."
+msgstr ""
+"Alleen beschikbaar wanneer de API-modus op Aangepast staat.<br/>De URL "
+"bestaat uit het domein en het pad naar uw <strong>aangepaste ALTCHA-"
+"compatibele backend</strong>, en optioneel een API-sleutel (begint met "
+"<code>gk_</code>)."
 
-#: includes/settings.php:247
-msgid "Signing secret"
-msgstr "Ondertekeningsgeheim"
+#: includes/settings.php:171
+msgid "Shared secret"
+msgstr "Gedeeld geheim"
 
-#: includes/settings.php:253
-msgid "Configure your HMAC signing secret."
-msgstr "Configureer je HMAC-ondertekeningsgeheim."
+#: includes/settings.php:177
+msgid "A secret key used to sign and verify challenges."
+msgstr ""
+"Een geheime sleutel die wordt gebruikt om challenges te ondertekenen en te "
+"verifiëren."
 
-#: includes/settings.php:260
-msgid "Complexity"
-msgstr "Complexiteit"
+#: includes/settings.php:178
+msgid ""
+"OpenPorte generates a random secret automatically. Change it only if another "
+"application needs to use the same secret.<br/>In Custom API Mode, this value "
+"<strong>must exactly match</strong> the shared secret (sometimes called the "
+"HMAC secret) configured in your backend."
+msgstr ""
+"OpenPorte genereert automatisch een willekeurig geheim. Wijzig dit alleen "
+"als een andere applicatie hetzelfde geheim moet gebruiken.<br/>In de "
+"Aangepaste API-modus moet deze waarde <strong>exact overeenkomen</strong> "
+"met het gedeelde geheim (soms het HMAC-geheim genoemd) dat in uw backend is "
+"geconfigureerd."
 
-#: includes/settings.php:266
-msgid "Select the PoW complexity for the widget."
-msgstr "Selecteer de PoW-complexiteit voor de widget."
+#: includes/settings.php:186 includes/settings.php:192
+msgid "Hash algorithm for the challenges."
+msgstr "Hash-algoritme voor de challenges."
 
-#: includes/settings.php:268
+#: includes/settings.php:186
+msgid "Algorithm"
+msgstr "Algoritme"
+
+#: includes/settings.php:193
+msgid ""
+"In Self-hosted API Mode this is the algorithm used to generate and verify "
+"the proof-of-work challenges.<br/>In Custom API Mode it must match the "
+"algorithm your backend uses — most ALTCHA-compatible backends default to "
+"SHA-256."
+msgstr ""
+"In de Zelf gehoste API-modus is dit het algoritme dat wordt gebruikt om "
+"proof-of-work challenges te genereren en te verifiëren.<br/>In de Aangepaste "
+"API-modus moet dit overeenkomen met het algoritme dat uw backend gebruikt — "
+"de meeste ALTCHA-compatibele backends gebruiken standaard SHA-256."
+
+#: includes/settings.php:203
 msgid "Low"
 msgstr "Laag"
 
-#: includes/settings.php:269
+#: includes/settings.php:204
 msgid "Medium"
 msgstr "Gemiddeld"
 
-#: includes/settings.php:270
+#: includes/settings.php:205
 msgid "High"
 msgstr "Hoog"
 
-#: includes/settings.php:277
+#: includes/settings.php:215
+msgid "Complexity"
+msgstr "Complexiteit"
+
+#: includes/settings.php:221
+msgid ""
+"Select the PoW complexity for the widget: the higher the complexity, the "
+"longer visitors (and bots) work to solve the challenge.<br/>Even High is "
+"usually solved in under a second on a recent computer; on older phones it "
+"can take a few seconds. High is roughly 2–3× the work of Low."
+msgstr ""
+"Selecteer de PoW-complexiteit voor de widget: hoe hoger de complexiteit, hoe "
+"langer bezoekers (en bots) moeten werken om de challenge op te lossen.<br/"
+">Zelfs 'Hoog' wordt meestal in minder dan een seconde opgelost op een "
+"recente computer; op oudere telefoons kan dit een paar seconden duren. "
+"'Hoog' is ongeveer 2–3× het werk van 'Laag'."
+
+#: includes/settings.php:228
 msgid "Expiration"
 msgstr "Vervaldatum"
 
-#: includes/settings.php:283
-msgid "Select the life-span of the challenge."
-msgstr "Selecteer de levensduur van de uitdaging."
-
-#: includes/settings.php:285
-msgid "1 hour"
-msgstr "1 uur"
-
-#: includes/settings.php:286
-msgid "4 hours"
-msgstr "4 uur"
-
-#: includes/settings.php:287
-msgid "None"
-msgstr "Geen"
-
-#: includes/settings.php:295
-msgid "Spam Filter"
-msgstr "Spamfilter"
-
-#: includes/settings.php:302
-msgid "Block Spam Submissions"
-msgstr "Blokkeer spam-inzendingen"
-
-#: includes/settings.php:309 includes/settings.php:349
-#: includes/settings.php:363 includes/settings.php:377
-#: includes/settings.php:390
-msgid "Yes"
-msgstr "Ja"
-
-#: includes/settings.php:310
-msgid "Don't allow form submissions if the Spam Filter detects potential spam."
+#: includes/settings.php:234
+msgid ""
+"Life-span of a challenge. Custom accepts 0 to 14400 seconds, where 0 means "
+"no expiry (None) and 14400 is 4 hours."
 msgstr ""
-"Sta geen formulierinzendingen toe als de spamfilter potentieel spam "
-"detecteert."
+"Levensduur van een challenge. Aangepast accepteert 0 tot 14400 seconden, "
+"waarbij 0 geen vervaldatum betekent (Geen) en 14400 gelijk is aan 4 uur."
 
-#: includes/settings.php:318
-msgid "Widget Customization"
+#: includes/settings.php:243
+msgid "Widget Customisation"
 msgstr "Widget-aanpassing"
 
-#: includes/settings.php:325
+#: includes/settings.php:250
 msgid "Auto verification"
 msgstr "Automatische verificatie"
 
-#: includes/settings.php:331
+#: includes/settings.php:256
 msgid "Select auto-verification behaviour."
 msgstr "Selecteer het gedrag van automatische verificatie."
 
-#: includes/settings.php:333
+#: includes/settings.php:258
 msgid "Disabled"
 msgstr "Uitgeschakeld"
 
-#: includes/settings.php:334
+#: includes/settings.php:259
 msgid "On page load"
 msgstr "Bij het laden van de pagina"
 
-#: includes/settings.php:335
+#: includes/settings.php:260
 msgid "On form focus"
 msgstr "Bij formulierfocus"
 
-#: includes/settings.php:336
+#: includes/settings.php:261
 msgid "On form submit"
 msgstr "Bij formulierverzending"
 
-#: includes/settings.php:343
-msgid "Floating UI"
-msgstr "Drijvende UI"
+#: includes/settings.php:268
+msgid "Display Mode"
+msgstr "Weergavemodus"
 
-#: includes/settings.php:350
-msgid "Enable Floating UI."
-msgstr "Schakel drijvende UI in."
+#: includes/settings.php:274
+msgid ""
+"Choose whether the widget sits inline in the page or floats near the submit "
+"button."
+msgstr ""
+"Kies of de widget inline in de pagina wordt geplaatst of zweeft nabij de "
+"verzendknop."
 
-#: includes/settings.php:357
-msgid "Delay"
-msgstr "Vertraging"
+#: includes/settings.php:276
+msgid "Inline"
+msgstr "Inline"
 
-#: includes/settings.php:364
-msgid "Add a delay of 1.5 seconds to verification."
-msgstr "Voeg een vertraging van 1,5 seconden toe aan de verificatie."
+#: includes/settings.php:277
+msgid "Floating"
+msgstr "Zwevend"
 
-#: includes/settings.php:371
-msgid "Hide logo"
-msgstr "Logo verbergen"
+#: includes/settings.php:284
+msgid "Verification Delay"
+msgstr "Verificatievertraging"
 
-#: includes/settings.php:384
-msgid "Hide footer"
-msgstr "Voettekst verbergen"
+#: includes/settings.php:293
+msgid ""
+"Some visitors perceive a slower check as more trustworthy, and that is this "
+"pause's only effect. It does not make spam-blocking any stronger; to raise "
+"the bar for bots, increase Complexity instead."
+msgstr ""
+"Sommige bezoekers ervaren een langzamere controle als betrouwbaarder, en dat "
+"is het enige effect van deze pauze. Het maakt de spam-blokkering niet "
+"sterker; om de drempel voor bots te verhogen, kunt u beter de Complexiteit "
+"verhogen."
 
-#: includes/settings.php:391
-msgid "Hide Powered by ALTCHA."
-msgstr "Verberg \"Aangedreven door ALTCHA\"."
-
-#: includes/settings.php:399
-msgid "Integrations"
-msgstr "Integraties"
-
-#: includes/settings.php:406
-msgid "CoBlocks"
-msgstr "CoBlocks"
-
-#: includes/settings.php:418 includes/settings.php:439
-#: includes/settings.php:461 includes/settings.php:484
-#: includes/settings.php:505 includes/settings.php:526
-#: includes/settings.php:547 includes/settings.php:568
-#: includes/settings.php:590 includes/settings.php:611
-#: includes/settings.php:631 includes/settings.php:651
-#: includes/settings.php:671 includes/settings.php:695
-#: includes/settings.php:725 includes/settings.php:744
-#: includes/settings.php:763 includes/settings.php:782
-msgid "Disable"
-msgstr "Uitschakelen"
-
-#: includes/settings.php:419 includes/settings.php:440
-#: includes/settings.php:462 includes/settings.php:485
-#: includes/settings.php:506 includes/settings.php:527
-#: includes/settings.php:548 includes/settings.php:569
-#: includes/settings.php:591 includes/settings.php:612
-#: includes/settings.php:632 includes/settings.php:652
-#: includes/settings.php:672 includes/settings.php:696
-#: includes/settings.php:726 includes/settings.php:745
-#: includes/settings.php:764 includes/settings.php:783
-msgid "Captcha"
-msgstr "CAPTCHA"
-
-#: includes/settings.php:420 includes/settings.php:441
-#: includes/settings.php:463 includes/settings.php:486
-#: includes/settings.php:507 includes/settings.php:528
-#: includes/settings.php:549 includes/settings.php:570
-#: includes/settings.php:592 includes/settings.php:613
-#: includes/settings.php:633 includes/settings.php:653
-#: includes/settings.php:673 includes/settings.php:697
-#: includes/settings.php:727 includes/settings.php:746
-#: includes/settings.php:765 includes/settings.php:784
-msgid "Captcha + Spam Filter"
-msgstr "CAPTCHA + Spamfilter"
-
-#: includes/settings.php:427
-msgid "Contact Form 7"
-msgstr "Contact Form 7"
-
-#: includes/settings.php:442 includes/settings.php:571
-msgid "Shortcode"
-msgstr "Shortcode"
-
-#: includes/settings.php:449
-msgid "Elementor Pro Forms"
-msgstr "Elementor Pro Forms"
-
-#: includes/settings.php:470
-msgid "Enfold Theme"
-msgstr "Enfold Theme"
-
-#: includes/settings.php:493
-msgid "Formidable Forms"
-msgstr "Formidable Forms"
-
-#: includes/settings.php:514
-msgid "Forminator"
-msgstr "Forminator"
-
-#: includes/settings.php:535
-msgid "Gravity Forms"
-msgstr "Gravity Forms"
-
-#: includes/settings.php:556
-msgid "HTML Forms"
-msgstr "HTML Forms"
-
-#: includes/settings.php:578
-msgid "WPDiscuz"
-msgstr "WPDiscuz"
-
-#: includes/settings.php:599
-msgid "WP Forms"
-msgstr "WP Forms"
-
-#: includes/settings.php:620
-msgid "WooCommerce register page"
-msgstr "WooCommerce register page"
-
-#: includes/settings.php:640
-msgid "WooCommerce reset password page"
-msgstr "WooCommerce reset password page"
-
-#: includes/settings.php:660
-msgid "WooCommerce login page"
-msgstr "WooCommerce login page"
-
-#: includes/settings.php:680
-msgid "Custom HTML"
-msgstr "Custom HTML"
-
-#. translators: the placeholder will be replaced with the shortcode
-#: includes/settings.php:688
+#. translators: %s is the added delay in seconds, e.g. "0.5"
+#: includes/settings.php:296
 #, php-format
-msgid "Use %s shortcode anywhere in your HTML."
-msgstr "Gebruik de %s shortcode overal in je HTML."
+msgid "Add %s second delay"
+msgstr "Voeg %s seconde vertraging toe"
 
-#: includes/settings.php:708
+#: includes/settings.php:304
+msgid "Acknowledgement"
+msgstr "Credits"
+
+#: includes/settings.php:310
+msgid ""
+"This applies to the small ALTCHA logo shown inside the widget. ALTCHA is "
+"free, open-source software — we would appreciate you keeping it visible, but "
+"the choice is yours."
+msgstr ""
+"Dit is van toepassing op het kleine ALTCHA-logo dat in de widget wordt "
+"getoond. ALTCHA is gratis open-source software — we zouden het waarderen als "
+"u dit zichtbaar houdt, maar de keuze is aan u."
+
+#: includes/settings.php:311
+msgid "Hide the ALTCHA logo"
+msgstr "Het ALTCHA-logo verbergen"
+
+#: includes/settings.php:326
+msgid ""
+"This applies to the text shown inside the widget. Same as the logo: keeping "
+"it visible helps credit the project this plugin is built on, but it has no "
+"effect on how OpenPorte works."
+msgstr ""
+"Dit is van toepassing op de tekst die in de widget wordt getoond. Net als "
+"bij het logo: het zichtbaar houden helpt om het project waarop deze plug-in "
+"is gebouwd te vermelden, maar het heeft geen invloed op de werking van "
+"OpenPorte."
+
+#: includes/settings.php:327
+msgid "Hide the \"Protected by ALTCHA\" footer"
+msgstr "De voettekst \"Beschermd door ALTCHA\" verbergen"
+
+#: includes/settings.php:336
 msgid "WordPress"
 msgstr "WordPress"
 
-#: includes/settings.php:715
+#: includes/settings.php:345
 msgid "Register page"
 msgstr "Registratiepagina"
 
-#: includes/settings.php:734
+#: includes/settings.php:346
+msgid "Protect WordPress registration page."
+msgstr "Bescherm de WordPress-registratiepagina."
+
+#: includes/settings.php:349
 msgid "Reset password page"
 msgstr "Wachtwoord reset-pagina"
 
-#: includes/settings.php:753
+#: includes/settings.php:350
+msgid "Protect WordPress password reset page."
+msgstr "Bescherm de WordPress-wachtwoord reset-pagina."
+
+#: includes/settings.php:353
 msgid "Login page"
 msgstr "Inlogpagina"
 
-#: includes/settings.php:772
+#: includes/settings.php:354
+msgid "Protect WordPress login page."
+msgstr "Bescherm de WordPress-inlogpagina."
+
+#: includes/settings.php:357
 msgid "Comments"
 msgstr "Reacties"
 
-#: integrations/elementor/field.php:72
-#: integrations/formidable/OpenPorteFieldType.php:55
+#: includes/settings.php:358
+msgid "Protect WordPress comments section."
+msgstr "Bescherm de WordPress-reactiesectie."
+
+#: includes/settings.php:385
+msgid "Integrations"
+msgstr "Integraties"
+
+#: includes/settings.php:401
+msgid "CoBlocks"
+msgstr "CoBlocks"
+
+#: includes/settings.php:402
+msgid "Protect CoBlocks forms."
+msgstr "Bescherm CoBlocks-formulieren."
+
+#: includes/settings.php:406
+msgid "Contact Form 7"
+msgstr "Contact Form 7"
+
+#: includes/settings.php:407
+msgid "Protect Contact Form 7 forms."
+msgstr "Bescherm Contact Form 7-formulieren."
+
+#: includes/settings.php:411
+msgid "Elementor Pro Forms"
+msgstr "Elementor Pro Forms"
+
+#: includes/settings.php:412
+msgid "Protect Elementor Pro forms."
+msgstr "Bescherm Elementor Pro-formulieren."
+
+#: includes/settings.php:416
+msgid "Enfold Theme"
+msgstr "Enfold Theme"
+
+#: includes/settings.php:417
+msgid "Protect Enfold theme forms."
+msgstr "Bescherm Enfold-thema-formulieren."
+
+#: includes/settings.php:419
+msgid "Theme not active."
+msgstr "Thema niet actief."
+
+#: includes/settings.php:422
+msgid "Formidable Forms"
+msgstr "Formidable Forms"
+
+#: includes/settings.php:423
+msgid "Protect Formidable Forms submissions."
+msgstr "Bescherm Formidable Forms-formulieren."
+
+#: includes/settings.php:427
+msgid "Forminator"
+msgstr "Forminator"
+
+#: includes/settings.php:428
+msgid "Protect Forminator forms."
+msgstr "Bescherm Forminator-formulieren."
+
+#: includes/settings.php:432
+msgid "Gravity Forms"
+msgstr "Gravity Forms"
+
+#: includes/settings.php:433
+msgid "Protect Gravity Forms submissions."
+msgstr "Bescherm Gravity Forms-formulieren."
+
+#: includes/settings.php:437
+msgid "HTML Forms"
+msgstr "HTML Forms"
+
+#: includes/settings.php:438
+msgid "Protect HTML Forms submissions."
+msgstr "Bescherm HTML Forms-formulieren."
+
+#: includes/settings.php:442
+msgid "wpDiscuz"
+msgstr "wpDiscuz"
+
+#: includes/settings.php:443
+msgid "Protect wpDiscuz comments section."
+msgstr "Bescherm de wpDiscuz-reactiesectie."
+
+#: includes/settings.php:447
+msgid "WPForms"
+msgstr "WPForms"
+
+#: includes/settings.php:448
+msgid "Protect WPForms submissions."
+msgstr "Bescherm WPForms-formulieren."
+
+#: includes/settings.php:452
+msgid "WooCommerce register page"
+msgstr "WooCommerce-registratiepagina"
+
+#: includes/settings.php:453
+msgid "Protect the WooCommerce register page."
+msgstr "Bescherm de WooCommerce-registratiepagina."
+
+#: includes/settings.php:457
+msgid "WooCommerce reset password page"
+msgstr "WooCommerce-wachtwoord reset-pagina"
+
+#: includes/settings.php:458
+msgid "Protect the WooCommerce reset password page."
+msgstr "Bescherm de WooCommerce-wachtwoord reset-pagina."
+
+#: includes/settings.php:462
+msgid "WooCommerce login page"
+msgstr "WooCommerce-inlogpagina"
+
+#: includes/settings.php:463
+msgid "Protect the WooCommerce login page."
+msgstr "Bescherm de WooCommerce-inlogpagina."
+
+#: includes/settings.php:470
+msgid "Custom HTML"
+msgstr "Custom HTML"
+
+#: includes/settings.php:471
+msgid "Configure hand-written widget tags."
+msgstr "Configureer handgeschreven widget-tags."
+
+#. translators: %1$s and %2$s are opening and closing bold tags, %3$s will be replaced with the shortcode
+#: includes/settings.php:475
+#, php-format
+msgid ""
+"%1$sDeprecated%2$s, and scheduled for removal in the next major release — "
+"place the %3$s shortcode in your content instead."
+msgstr ""
+"%1$sVerouderd%2$s, en gepland voor verwijdering in de volgende grote release "
+"— plaats in plaats daarvan de %3$s shortcode in uw inhoud."
+
+#: includes/settings.php:496
+msgid "Plugin not active."
+msgstr "Plug-in niet actief."
+
+#: integrations/elementor/field.php:71
+#: integrations/formidable/OpenPorteFieldType.php:54
 msgid "Verification failed."
 msgstr "Verificatie mislukt."
 
-#: integrations/forminator.php:35 integrations/gravityforms/field.php:83
-#: integrations/html-forms.php:49 integrations/html-forms.php:56
-#: integrations/woocommerce.php:28 integrations/woocommerce.php:75
-#: integrations/woocommerce.php:116 integrations/wordpress.php:28
-#: integrations/wordpress.php:72 integrations/wordpress.php:111
-#: integrations/wordpress.php:163 integrations/wpforms.php:28
+#: integrations/forminator.php:34 integrations/gravityforms/field.php:78
+#: integrations/html-forms.php:48 integrations/woocommerce.php:28
+#: integrations/woocommerce.php:75 integrations/woocommerce.php:116
+#: integrations/wordpress.php:28 integrations/wordpress.php:72
+#: integrations/wordpress.php:111 integrations/wordpress.php:163
+#: integrations/wpforms.php:27
 msgid "Could not verify you are not a robot."
 msgstr "Kon niet verifiëren dat je geen robot bent."
 
@@ -464,7 +686,7 @@ msgid "Registration failed. Please try again later."
 msgstr "Registratie mislukt. Probeer het later opnieuw."
 
 #. translators: %s: link to the OpenPorte plugin page.
-#: openporte.php:34
+#: openporte.php:45
 #, php-format
 msgid ""
 "OpenPorte is a fork of ALTCHA Spam Protection and cannot run while the "
@@ -477,6 +699,87 @@ msgstr ""
 "code. Deactiveer eerst \"ALTCHA Spam Protection\", voer vervolgens OpenPorte "
 "uit. Zie %s voor details."
 
-#: openporte.php:43
+#: openporte.php:66
 msgid "OpenPorte cannot be activated"
 msgstr "OpenPorte kan niet worden geactiveerd"
+
+#: openporte.php:77
+msgid "Go to the Plugins page"
+msgstr "Ga naar de Plug-ins pagina"
+
+#, php-format
+#~ msgid ""
+#~ "Both modes run without any external paid service. %1$sSelf-hosted%2$s "
+#~ "generates challenges via the WordPress REST API. %3$sCustom%4$s lets you "
+#~ "point to your own ALTCHA-compatible backend."
+#~ msgstr ""
+#~ "Beide modi werken zonder externe betaalde services. %1$sZelf gehost%2$s "
+#~ "genereert uitdagingen via de WordPress REST API. %3$sAangepast%4$s laat "
+#~ "je wijzen naar je eigen ALTCHA-compatibele backend."
+
+#, php-format
+#~ msgid ""
+#~ "The Spam Filter acts on the classification returned by a %1$sCustom%2$s "
+#~ "backend. It has no effect in %3$sSelf-hosted%4$s mode, which uses proof-"
+#~ "of-work only."
+#~ msgstr ""
+#~ "De spamfilter werkt op basis van de classificatie die wordt geretourneerd "
+#~ "door een %1$sAangepaste%2$s backend. Het heeft geen effect in %3$sZelf "
+#~ "gehoste%4$s modus, die alleen proof-of-work gebruikt."
+
+#~ msgid "Configure your custom Challenge URL."
+#~ msgstr "Configureer je aangepaste Uitdaging-URL."
+
+#~ msgid "Signing secret"
+#~ msgstr "Ondertekeningsgeheim"
+
+#~ msgid "Configure your HMAC signing secret."
+#~ msgstr "Configureer je HMAC-ondertekeningsgeheim."
+
+#~ msgid "Select the PoW complexity for the widget."
+#~ msgstr "Selecteer de PoW-complexiteit voor de widget."
+
+#~ msgid "Select the life-span of the challenge."
+#~ msgstr "Selecteer de levensduur van de uitdaging."
+
+#~ msgid "4 hours"
+#~ msgstr "4 uur"
+
+#~ msgid "None"
+#~ msgstr "Geen"
+
+#~ msgid "Spam Filter"
+#~ msgstr "Spamfilter"
+
+#~ msgid "Yes"
+#~ msgstr "Ja"
+
+#~ msgid ""
+#~ "Don't allow form submissions if the Spam Filter detects potential spam."
+#~ msgstr ""
+#~ "Sta geen formulierinzendingen toe als de spamfilter potentieel spam "
+#~ "detecteert."
+
+#~ msgid "Enable Floating UI."
+#~ msgstr "Schakel drijvende UI in."
+
+#~ msgid "Delay"
+#~ msgstr "Vertraging"
+
+#~ msgid "Add a delay of 1.5 seconds to verification."
+#~ msgstr "Voeg een vertraging van 1,5 seconden toe aan de verificatie."
+
+#~ msgid "Hide footer"
+#~ msgstr "Voettekst verbergen"
+
+#~ msgid "Disable"
+#~ msgstr "Uitschakelen"
+
+#~ msgid "Captcha"
+#~ msgstr "CAPTCHA"
+
+#~ msgid "Captcha + Spam Filter"
+#~ msgstr "CAPTCHA + Spamfilter"
+
+#~ msgid "Shortcode"
+#~ msgstr "Shortcode"

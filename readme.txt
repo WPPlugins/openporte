@@ -1,6 +1,6 @@
 === OpenPorte Spam Protection ===
-Tags: captcha, spam, anti-spam, anti-bot, gdpr
-Stable tag: 1.27.3
+Tags: captcha, spam, anti-spam, anti-bot, altcha
+Stable tag: 1.28.0
 Requires at least: 5.6
 Requires PHP: 8.0
 Tested up to: 7.0
@@ -46,17 +46,20 @@ OpenPorte is backward-compatible with ALTCHA v1:
 * Your existing settings are migrated automatically on activation.
 * The `[altcha]` shortcode keeps working (alongside the new `[openporte]`).
 * The `altcha_*` filters and actions keep firing as deprecated aliases.
+* Custom API Mode has been verified against [GateCHA](https://gatecha.org),
+an open source server implementing the creation and verification of ALTCHA challenges.
 
 See the Deprecations section for the full list of compatibility aliases and
 what they map to.
 
 == Upgrade Notice ==
 
-= 1.27.3 =
-Extended the activation conflict guard: sites auto-upgraded to ALTCHA v2+ can
-now activate OpenPorte cleanly. Your v1 settings still migrate automatically;
-v2+ settings are not read. Nothing to do — see section **Upgrading**.
-
+= 1.28.0 =
+"Custom HTML" is deprecated and switched off by this upgrade. Sites using the
+`<altcha-widget>` tags (in theme templates or custom HTML) are concerned. If
+affected, re-enable the setting, or replace those tags with the `[openporte]`
+shortcode.
+The paid spam-filter classifier is removed.
 
 == Upgrading ==
 
@@ -67,6 +70,15 @@ existing configuration is detected and copied into the OpenPorte settings on
 first activation; the original ALTCHA settings are left untouched, so you can
 roll back to ALTCHA v1 without losing anything. Do not run both plugins at the
 same time.
+
+= From ALTCHA v2/v3 =
+
+If your site was already moved to ALTCHA v2/v3 (for example by the automatic
+3.0.0 update), your original v1 settings are normally still in the database:
+the v2/v3 upgrade neither migrates nor removes them. Deactivate ALTCHA, then
+install and activate OpenPorte — it finds and imports the v1 settings, even
+when the v1 plugin itself has long been deleted. Settings made in v2/v3 are
+not read.
 
 == Deprecations ==
 
@@ -81,6 +93,9 @@ compatibility and are scheduled for removal in a future release:
   constants — use `OpenPortePlugin` and the `OPENPORTE_*` constants.
 * Integrations targeting paid-only third-party plugins; affected users should
   migrate to the official ALTCHA v2/v3 plugin.
+* The "Custom HTML" integration (auto-configuration of hand-written
+  `<altcha-widget>` tags) — place the `[openporte]` shortcode instead. You can
+  re-enable it for now under Settings → OpenPorte → Integrations.
 
 == Privacy ==
 
@@ -102,8 +117,8 @@ OpenPorte verifies submissions in one of two modes, selected in the settings
   external service and no additional setup beyond enabling the integrations you
   need.
 * Custom — point the Challenge URL at your own ALTCHA-compatible backend (for
-  example a self-hosted ALTCHA Sentinel). Submissions are verified with your
-  site's signing secret.
+  example a self-hosted ALTCHA Sentinel, or [GateCHA](https://gatecha.org)).
+  Submissions are verified with your site's shared secret.
 
 The paid altcha.org regional SaaS classifier offered by earlier versions has
 been removed; both remaining modes are free and self-hostable.
@@ -119,6 +134,20 @@ Alternatively, install the plugin manually:
 3. Activate the plugin through the 'Plugins' menu in WordPress  
 4. Review the settings and enable your integrations
 
+== Frequently Asked Questions ==
+
+= Is placing the `[openporte]` shortcode enough to protect a form? =
+
+Not on its own. The shortcode displays the widget; the verification that
+rejects unsolved submissions is performed by the integration for that form
+plugin. For a supported plugin, enable its toggle under Settings → OpenPorte →
+Integrations as well.
+
+In a form plugin OpenPorte has no integration for, the shortcode still shows
+the widget and visitors still have to tick it, but nothing checks the result on
+the server — a bot posting directly to the form's endpoint is not stopped. See
+**Supported Integrations** for the list.
+
 == REST API ==
 
 This plugin requires the WordPress REST API. If you are using any "Disable REST API" plugins, ensure that the endpoint `/altcha/v1/challenge` (marked for deprecation) and `/openporte/v1/challenge` are allowed.
@@ -132,13 +161,12 @@ This plugin requires the WordPress REST API. If you are using any "Disable REST 
 * Forminator
 * GravityForms
 * HTML Forms
-* WPDiscuz
+* wpDiscuz
 * WPForms
-* WP-Members
 * WordPress Login, Register, Password reset
 * WordPress Comments
 * WooCommerce
-* Custom HTML (via the `[openporte]` shortcode, or the deprecated `[altcha]` alias)
+* Many other plugins and your own content (via the `[openporte]` shortcode, or the deprecated `[altcha]` alias)
 
 == Source Code ==
 
@@ -146,7 +174,6 @@ All source code for the plugin, and the ALTCHA widget is available on GitHub. In
 
 * Plugin: https://github.com/jcberthon/openporte
 * ALTCHA Widget: https://github.com/altcha-org/altcha
-
 
 == Screenshots ==
 
@@ -157,6 +184,28 @@ All source code for the plugin, and the ALTCHA widget is available on GitHub. In
 5. Floating UI Captcha
 
 == Changelog ==
+
+= 1.28.0 =
+
+* ALTCHA Widget 2.3.0. Note: the bundled widget file still reports "2.2.4" — upstream 2.3.0 only repackaged optional plugins OpenPorte does not use and did not rebuild its distributed file, which is byte-identical to 2.2.4. Nothing is missing.
+* Removed the remaining spam-filter plumbing from the paid-SaaS classifier; verification relies on the proof-of-work challenge alone.
+* WordPress and plugin integration settings are now simple on/off toggles rather than dropdowns. The removal of the spam filter reduced the dropdown choices to two values which justified their replacement with toggles. Existing settings automatically convert on upgrades; any legacy mode that displayed or verified the captcha is now "on". The two "shortcode" modes preserve their behaviour: HTML Forms’ shortcode-placed widget verification remains unaffected, while Contact Form 7’s verification is enforced even though the integration skips auto-injection for any form already displaying a widget.
+* New Algorithm setting (SHA-256/384/512). New installs are seeded with SHA-512; upgraded sites keep SHA-256, so existing custom ALTCHA-compatible backends continue to verify.
+* Expiration is now a preset list (5/30/60 minutes) plus a Custom input accepting 0-14400 seconds; new installs default to 5 minutes.
+* Retuned the Low/Medium/High proof-of-work complexity for modern hardware; developers can adjust the ranges via the new `openporte_complexity_matrix` filter.
+* The settings page now health-checks a custom Challenge URL and warns about misconfiguration (unreachable backend, algorithm or secret mismatch) before visitors are impacted.
+* Settings screen refresh: per-field hints throughout, a Show/Hide toggle on the secret field (now called "Shared secret"), and clearer API-mode wording. The "Floating UI" checkbox is now a "Display Mode" dropdown menu for Inline or Floating; the setting itself is unchanged, so sites keep their current behaviour.
+* "Hide logo" and "Hide footer" are now grouped as "Acknowledgement", each a Show/Hide toggle. Both remain independent settings, still off by default, so nothing changes for existing sites — the hints simply explain that the ALTCHA logo and "Protected by ALTCHA" text credit the open-source project OpenPorte is built on, and that hiding them affects nothing else.
+* "Delay" is now "Verification Delay", and the pause it adds drops from 1.5 seconds to 0.5. This setting only ever changed how the check is *perceived* — it never made spam-blocking stronger, and the hint now says so and points at Complexity, which does.
+* Deprecated: the "Custom HTML" integration (auto-configuring hand-written `<altcha-widget>` tags by loading the widget scripts on every front-end page) is deprecated and will be removed in the next major release — use the `[openporte]` shortcode instead. The setting is switched off on upgrade and no longer enabled on new installs; if your site relies on hand-written widget tags, re-enable the toggle under Integrations while you migrate. See **Upgrade Notice**.
+* For developers and third-party integrators: the spam-filter API is removed — the `OpenPortePlugin::$spamfilter_result` property, the `get_blockspam()` method, the `$option_blockspam` option and the `blockspam` / `spamfilter` widget attributes are gone, and `verify_server_signature()` no longer parses classification data. The integration-listing methods `get_integrations()` and `has_active_integrations()` are deprecated with no replacement (they lost their only caller in 1.21.0) and will be removed in the next major release.
+* Fix: Contact Form 7 showed the widget twice when a form contained an `[openporte]`/`[altcha]` shortcode and the CF7 integration was also enabled — two checkboxes to tick, two challenge requests per page. The integration no longer auto-injects a widget into a form that already renders one. This affected 1.27.x and earlier too; verification is unchanged.
+* Fix: a form submitted while the widget was still verifying lost the click silently; the submission is now held and replayed once the challenge is solved.
+* Fix: WooCommerce login and registration silently failed with auto-verification "On form submit" or Display Mode set to Floating (the widget's replayed submission dropped the submit button's name, which WooCommerce requires).
+* Fix: wpDiscuz comments could be posted before the challenge was solved; the submission is now held until verification completes.
+* Fix: the "OpenPorte cannot be activated" conflict screen now links to the Plugins page instead of a browser Back link, which failed with "the page has expired" when activating right from the plugin uploader.
+* Tested on WordPress 7.0.2. The browser E2E suite (tests/e2e, not shipped) covers WordPress comments, Contact Form 7, wpDiscuz, WPForms and WooCommerce login/registration across every auto-verification and display-mode combination, with negative controls (missing, forged and expired tokens).
+* 4 new translations. OpenPorte has been localised in 4 new languages: Czech, Polish, Romanian and Turkish.
 
 = 1.27.3 =
 This is a small bug-fix release.

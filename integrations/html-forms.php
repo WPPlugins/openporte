@@ -12,9 +12,9 @@ if (openporte_plugin_active('html-forms')) {
     'hf_form_html',
     function ($html) {
       $plugin = OpenPortePlugin::$instance;
-      $mode = $plugin->get_integration_html_forms();
-      if ($mode === "captcha" || $mode === "captcha_spamfilter") {
-        return str_replace('</form>', wp_kses($plugin->render_widget($mode), OpenPortePlugin::$html_espace_allowed_tags) . '</form>', $html);
+      $active = $plugin->get_integration_html_forms();
+      if ($active) {
+        return str_replace('</form>', wp_kses($plugin->render_widget($active), OpenPortePlugin::$html_espace_allowed_tags) . '</form>', $html);
       }
       return $html;
     }
@@ -24,18 +24,17 @@ if (openporte_plugin_active('html-forms')) {
     'hf_validate_form',
     function ($error_code, $form, $data) {
       $plugin = OpenPortePlugin::$instance;
-      $mode = $plugin->get_integration_html_forms();
-      if (!empty($mode)) {
-        if ($mode === "shortcode" && strpos($form, "<altcha-widget ") === false) {
-          // if the altcha widget is not found in the form markup in shortcode mode, skip verification
-          return $error_code;
-        }
-        if ($mode === "captcha" || $mode === "captcha_spamfilter" || $mode === "shortcode") {
-          $altcha = isset($_POST['altcha']) ? trim(sanitize_text_field(wp_unslash($_POST['altcha']))) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-          if ($plugin->verify($altcha ) === false) {
-            return "openporte_invalid";
-          }
-        }
+      $active = $plugin->get_integration_html_forms();
+      // Even with the integration switched off, a widget placed manually in the
+      // form markup (e.g. via the [openporte] shortcode — the legacy
+      // "shortcode" mode) must still be verified, or the captcha shown to
+      // visitors would be decorative and bots could submit right past it.
+      if (!$active && strpos($form, "<altcha-widget ") === false) {
+        return $error_code;
+      }
+      $altcha = isset($_POST['altcha']) ? trim(sanitize_text_field(wp_unslash($_POST['altcha']))) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+      if ($plugin->verify($altcha) === false) {
+        return "openporte_invalid";
       }
       return $error_code;
     },
@@ -45,13 +44,6 @@ if (openporte_plugin_active('html-forms')) {
 
   add_filter(
     'hf_form_message_openporte_invalid',
-    function ($message) {
-      return __('Could not verify you are not a robot.', 'openporte');
-    }
-  );
-
-  add_filter(
-    'hf_form_message_openporte_spam',
     function ($message) {
       return __('Could not verify you are not a robot.', 'openporte');
     }

@@ -2,6 +2,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+
 function openporte_options_page_html()
 {
   wp_enqueue_script(
@@ -105,54 +106,36 @@ function openporte_general_section_callback()
 {
   ?>
     <p><?php
-      echo sprintf(
-        /* translators: the placeholders are opening and closing tags for bold */
-        esc_html__(
-          'Both modes run without any external paid service. %1$sSelf-hosted%2$s generates challenges via the WordPress REST API. %3$sCustom%4$s lets you point to your own ALTCHA-compatible backend.',
-          'openporte',
-        ),
-        '<b>',
-        '</b>',
-        '<b>',
-        '</b>',
-      );
+      echo esc_html__('Choose the mode of operation for OpenPorte:', 'openporte');
     ?></p>
-  <?php
-}
-
-function openporte_spam_filter_section_callback()
-{
-  ?>
     <p><?php
       echo sprintf(
         /* translators: the placeholders are opening and closing tags for bold */
-        esc_html__(
-          'The Spam Filter acts on the classification returned by a %1$sCustom%2$s backend. It has no effect in %3$sSelf-hosted%4$s mode, which uses proof-of-work only.',
-          'openporte',
-        ),
-        '<b>',
-        '</b>',
-        '<b>',
-        '</b>',
+        esc_html__('%1$sSelf-hosted%2$s generates challenges via the WordPress REST API.', 'openporte'),
+        '<strong>',
+        '</strong>'
       );
+    ?></p>
+    <p><?php
+      echo sprintf(
+        /* translators: the placeholders are opening and closing tags for bold */
+        esc_html__('%1$sCustom%2$s lets you point to your own ALTCHA-compatible backend.', 'openporte'),
+        '<strong>',
+        '</strong>'
+      );
+    ?></p>
+    <p><?php
+      echo esc_html__('Both modes run without any external paid service.', 'openporte');
     ?></p>
   <?php
 }
 
+// TODO: where is it used or where was it used?
 function openporte_widget_section_callback()
 {
   ?>
 
-    <p><?php echo esc_html__('Customize the widget to fit your needs.', 'openporte'); ?></p>
-
-  <?php
-}
-
-function openporte_integrations_section_callback()
-{
-  ?>
-
-    <p><?php echo esc_html__('Activate OpenPorte for these integrations:', 'openporte'); ?></p>
+    <p><?php echo esc_html__('Customise the widget look and feel to fit your needs.', 'openporte'); ?></p>
 
   <?php
 }
@@ -161,57 +144,357 @@ function openporte_wordpress_section_callback()
 {
   ?>
 
-    <p><?php echo esc_html__('Activate OpenPorte for the core WordPress functionality:', 'openporte'); ?></p>
+    <p><?php echo esc_html__('Activate OpenPorte for the core WordPress functionalities.', 'openporte'); ?></p>
+    <p><?php echo sprintf(
+          /* translators: the placeholder will be replaced with the shortcode */
+          esc_html__('Use %s shortcode anywhere in your HTML, Post, or Page content.', 'openporte'), '<code>[openporte]</code>',
+        );
+      ?></p>
 
   <?php
 }
 
-function openporte_settings_field_callback(array $args)
+function openporte_integrations_section_callback()
+{
+  ?>
+
+    <p><?php echo esc_html__('Activate OpenPorte for these integrations.', 'openporte'); ?></p>
+    <p><?php echo sprintf(
+          /* translators: the placeholder will be replaced with the shortcode */
+          esc_html__('Use %s shortcode anywhere in your integrated plugins content.', 'openporte'), '<code>[openporte]</code>',
+        );
+      ?></p>
+
+  <?php
+}
+
+/**
+ * Renderer for text and URL input settings fields.
+ * Supports the `custom` arg to add a `data-custom-api` attribute for JS-based
+ * mode switching (see public/admin.js).
+ * 
+ * @since 1.28.0
+ */
+function openporte_settings_text_callback(array $args)
 {
   $type = $args['type'];
+  if ($type === 'url') {
+    $type = 'text';
+    $inputmode = 'url';
+  } else {
+    $inputmode = null;
+  }
   $name = $args['name'];
   $hint = isset($args['hint']) ? $args['hint'] : null;
+  $placeholder = isset($args['placeholder']) ? $args['placeholder'] : null;
+  $disabled = isset($args['disabled']) ? $args['disabled'] : false;
   $custom = isset($args['custom']) ? $args['custom'] : '';
-  $spamfilter = isset($args['spamfilter']) ? $args['spamfilter'] : '';
   $description = isset($args['description']) ? $args['description'] : null;
+  $tooltip = isset($args['tooltip']) ? $args['tooltip'] : '';
+  $class = 'regular-text';
+  $autocomplete = 'off';
   $setting = get_option($name);
   $value = isset($setting) ? esc_attr($setting) : '';
-  if ($type == "checkbox") {
-    $value = 1;
-  }
 ?>
-  <input autocomplete="off" class="regular-text" <?php echo $custom === true ? ' data-custom-api' : ''; ?> <?php echo $spamfilter === true ? ' data-spamfilter' : ''; ?> type="<?php echo esc_attr($type); ?>" name="<?php echo esc_attr($name); ?>" id="<?php echo esc_attr($name); ?>" value="<?php echo esc_attr($value) ?>" <?php $type == "checkbox" ? checked(1, $setting, true) : "" ?>>
-  <label class="description" for="<?php echo esc_attr($name); ?>"><?php echo esc_html($description); ?></label>
+  <?php if ($description) { ?>
+    <div><label class="description" for="<?php echo esc_attr($name); ?>">
+      <?php echo esc_html($description); ?>
+    </label></div>
+  <?php } ?>
+  <input autocomplete="<?php echo esc_attr($autocomplete); ?>"
+    <?php echo $custom === true ? ' data-custom-api' : ''; ?>
+    type="<?php echo esc_attr($type); ?>"
+    name="<?php echo esc_attr($name); ?>"
+    id="<?php echo esc_attr($name); ?>"
+    title="<?php echo esc_attr($tooltip); ?>"
+    <?php echo is_null($inputmode) ? '' : ' inputmode="' . esc_attr($inputmode) . '"'; ?>
+    <?php echo is_null($class) ? '' : ' class="' . esc_attr($class) . '"'; ?>
+    <?php echo is_null($placeholder) ? '' : ' placeholder="' . esc_attr($placeholder) . '"'; ?>
+    value="<?php echo esc_attr($value); ?>"
+    <?php echo $disabled === true ? ' disabled' : ''; ?>>
   <?php if ($hint) { ?>
-  <div style="opacity:0.7;font-size:85%;margin-top:3px"><?php echo esc_html($hint); ?></div>
+    <div class="openporte-hint">
+      <?php echo wp_kses($hint, OpenPortePlugin::$hint_allowed_tags); ?>
+    </div>
   <?php } ?>
 <?php
 }
 
+/**
+ * Renderer for password input settings fields. Includes an optional Show/Hide
+ * toggle button controlled by the `display_toggle` arg.
+ * 
+ * @since 1.28.0
+ */
+function openporte_settings_password_callback(array $args)
+{
+  $name = $args['name'];
+  $hint = isset($args['hint']) ? $args['hint'] : null;
+  $placeholder = isset($args['placeholder']) ? $args['placeholder'] : null;
+  $disabled = isset($args['disabled']) ? $args['disabled'] : false;
+  $display_toggle = isset($args['display_toggle']) ? $args['display_toggle'] : false;
+  $description = isset($args['description']) ? $args['description'] : null;
+  $tooltip = isset($args['tooltip']) ? $args['tooltip'] : '';
+  $class = 'openporte-large-text';
+  $autocomplete = 'new-password';
+  $setting = get_option($name);
+  $value = isset($setting) ? esc_attr($setting) : '';
+?>
+  <?php if ($description) { ?>
+    <div><label class="description" for="<?php echo esc_attr($name); ?>">
+      <?php echo esc_html($description); ?>
+    </label></div>
+  <?php } ?>
+  <input autocomplete="<?php echo esc_attr($autocomplete); ?>"
+    type="password"
+    name="<?php echo esc_attr($name); ?>"
+    id="<?php echo esc_attr($name); ?>"
+    class="<?php echo esc_attr($class); ?>"
+    title="<?php echo esc_attr($tooltip); ?>"
+    <?php echo is_null($placeholder) ? '' : ' placeholder="' . esc_attr($placeholder) . '"'; ?>
+    value="<?php echo esc_attr($value); ?>"
+    <?php echo $disabled === true ? ' disabled' : ''; ?>>
+  <?php if ($display_toggle === true): ?>
+    <button type="button" class="button button-secondary openporte-toggle-password"
+      data-target="<?php echo esc_attr($name); ?>"
+      data-label-show="<?php echo esc_attr__('Show', 'openporte'); ?>"
+      data-label-hide="<?php echo esc_attr__('Hide', 'openporte'); ?>">
+      <?php echo esc_html__('Show', 'openporte'); ?>
+    </button>
+  <?php endif; ?>
+  <?php if ($hint) { ?>
+    <div class="openporte-hint">
+      <?php echo wp_kses($hint, OpenPortePlugin::$hint_allowed_tags); ?>
+    </div>
+  <?php } ?>
+<?php
+}
+
+/**
+ * Renders the `input` element of a checkbox settings field.
+ *
+ * Shared by both renderings of openporte_settings_checkbox_callback() — plain
+ * checkbox and toggle switch — so the two cannot drift apart. The toggle is a
+ * CSS skin over this very element (see public/admin.css), never a `button`
+ * substitute, so it keeps the native keyboard and screen-reader behaviour.
+ *
+ * @since 1.28.0
+ *
+ * @param string $name     Option name, used as both the `name` and `id` attribute.
+ * @param mixed  $setting  Current option value; the box is checked when it equals 1.
+ * @param bool   $disabled Whether to render the input disabled.
+ */
+function openporte_render_checkbox_input($name, $setting, $disabled)
+{
+?>
+  <input autocomplete="off"
+    type="checkbox"
+    name="<?php echo esc_attr($name); ?>"
+    id="<?php echo esc_attr($name); ?>"
+    value="1"
+    <?php checked(1, $setting, true); ?>
+    <?php echo $disabled === true ? ' disabled' : ''; ?>>
+<?php
+}
+
+/**
+ * Renderer for checkbox input settings fields.
+ *
+ * Renders a plain checkbox by default. When the `toggle_label` arg is present
+ * the same checkbox is instead wrapped in a toggle switch with the `toggle_label`
+ * as the label for the toggle switch. The stored value is `1`/empty either way.
+ *
+ * @since 1.28.0
+ *
+ * @param array $args {
+ *     @type string $name          Option name. Required.
+ *     @type string $description   Label rendered above the control. Optional, and
+ *                                 not to be combined with `toggle_label` — it
+ *                                 would compete with the toggle's own label.
+ *     @type string $hint          Explanatory text rendered below it. Optional.
+ *     @type bool   $disabled      Render the input disabled. Optional.
+ *     @type string $toggle_label  Label for the toggle switch. Optional.
+ *   }
+ */
+function openporte_settings_checkbox_callback(array $args)
+{
+  $name = $args['name'];
+  $hint = isset($args['hint']) ? $args['hint'] : null;
+  $disabled = isset($args['disabled']) ? $args['disabled'] : false;
+  $description = isset($args['description']) ? $args['description'] : null;
+  $toggle_label = isset($args['toggle_label']) ? $args['toggle_label'] : null;
+  $setting = get_option($name);
+?>
+  <?php if ($description) { ?>
+    <div><label class="description" for="<?php echo esc_attr($name); ?>">
+      <?php echo esc_html($description); ?>
+    </label></div>
+  <?php } ?>
+  <?php if ($toggle_label) { ?>
+    <div class="openporte-toggle">
+      <?php openporte_render_checkbox_input($name, $setting, $disabled); ?>
+      <label class="openporte-toggle-on" for="<?php echo esc_attr($name); ?>">
+        <?php echo esc_html($toggle_label); ?>
+      </label>
+    </div>
+  <?php } else { ?>
+    <?php openporte_render_checkbox_input($name, $setting, $disabled); ?>
+  <?php } ?>
+  <?php if ($hint) { ?>
+    <div class="openporte-hint">
+      <?php echo wp_kses($hint, OpenPortePlugin::$hint_allowed_tags); ?>
+    </div>
+  <?php } ?>
+<?php
+}
+
+/**
+ * Renderer for generic input settings fields: text, url, checkbox, number, password.
+ * Supports the `custom` arg to add a `data-custom-api` attribute for JS-based
+ * mode switching (see public/admin.js). For password type, includes an option to add
+ * a Show/Hide toggle button. Also displays an optional hint below the field.
+ * 
+ * @since 1.26.3
+ * @deprecated 1.28.0 Use the specific callback functions for each input type instead:
+ *   openporte_settings_text_callback, openporte_settings_password_callback,
+ *   openporte_settings_checkbox_callback, etc.
+ */
+function openporte_settings_field_callback(array $args)
+{
+  $type = $args['type']; // HTML `input` type attribute: text, url, checkbox, number, etc.
+  if ($type === 'url') {
+    $type = 'text'; // Use text input for URL, since WordPress sanitizes it as a URL anyway.
+    $inputmode = 'url'; // So that dynamic keyboards show the URL keyboard.
+  } else {
+    $inputmode = null;
+  }
+  $name = $args['name'];
+  $hint = isset($args['hint']) ? $args['hint'] : null;
+  $placeholder = isset($args['placeholder']) ? $args['placeholder'] : null;
+  $disabled = isset($args['disabled']) ? $args['disabled'] : false;
+  $custom = isset($args['custom']) ? $args['custom'] : ''; // Useful for the "Custom" mode, to add a data attribute for JS to detect it (so we can dynamically disable elements).
+  $display_toggle = isset($args['display_toggle']) ? $args['display_toggle'] : false; // Whether to display a toggle button for the field (e.g., for password fields).
+  $description = isset($args['description']) ? $args['description'] : null; // HTML `label` for the input field, displayed after the input.
+  $classes = array(
+    'password' => 'openporte-large-text',
+    'text' => 'regular-text',
+    );
+  $class = isset($classes[$args['type']]) ? $classes[$args['type']] : null;
+  $autocompletemodes = array(
+    'password' => 'new-password'
+    );
+  $autocomplete = isset($autocompletemodes[$args['type']]) ? $autocompletemodes[$args['type']] : 'off'; // HTML `autocomplete` attribute for the input field.
+  // Get the current value of the option from the database, useful for interpreting the value for checkboxes.
+  $setting = get_option($name);
+  $value = isset($setting) ? esc_attr($setting) : '';
+  if ($type === "checkbox") {
+    $value = 1;
+  }
+?>
+  <?php if ($description) { ?>
+    <div><label class="description" for="<?php echo esc_attr($name); ?>">
+      <?php echo esc_html($description); ?>
+    </label></div>
+  <?php } ?>
+  <input autocomplete="<?php echo esc_attr($autocomplete); ?>"
+    <?php echo $custom === true ? ' data-custom-api' : ''; ?>
+    type="<?php echo esc_attr($type); ?>"
+    name="<?php echo esc_attr($name); ?>"
+    id="<?php echo esc_attr($name); ?>"
+    <?php echo is_null($inputmode) ? '' : ' inputmode="' . esc_attr($inputmode) . '"'; ?>
+    <?php echo is_null($class) ? '' : ' class="' . esc_attr($class) . '"'; ?>
+    <?php echo is_null($placeholder) ? '' : ' placeholder="' . esc_attr($placeholder) . '"'; ?>
+    value="<?php echo esc_attr($value); ?>"
+    <?php $type === "checkbox" ? checked(1, $setting, true) : ""; ?>
+    <?php echo $disabled === true ? ' disabled' : ''; ?>>
+  <?php if ($type === 'password' && $display_toggle === true): ?>
+    <button type="button" class="button button-secondary openporte-toggle-password"
+      data-target="<?php echo esc_attr($name); ?>"
+      data-label-show="<?php echo esc_attr__('Show', 'openporte'); ?>"
+      data-label-hide="<?php echo esc_attr__('Hide', 'openporte'); ?>">
+      <?php echo esc_html__('Show', 'openporte'); ?>
+    </button>
+  <?php endif; ?>
+  <?php if ($hint) { ?>
+    <div class="openporte-hint">
+      <?php echo wp_kses($hint, OpenPortePlugin::$hint_allowed_tags); ?>
+    </div>
+  <?php } ?>
+<?php
+}
+
+/**
+ * Renderer for select dropdown settings fields. Takes an `options` arg
+ * (key => label pairs) and renders a <select> with those options. Displays
+ * an optional description label and hint below the field.
+ */
 function openporte_settings_select_callback(array $args)
 {
   $name = $args['name'];
   $hint = isset($args['hint']) ? $args['hint'] : null;
   $disabled = isset($args['disabled']) ? $args['disabled'] : false;
   $description = isset($args['description']) ? $args['description'] : null;
+  $tooltip = isset($args['tooltip']) ? $args['tooltip'] : '';
   $options = isset($args['options']) ? $args['options'] : array();
-  $spamfilter_options = isset($args['spamfilter_options']) ? $args['spamfilter_options'] : array();
   $setting = get_option($name);
   $value = isset($setting) ? esc_attr($setting) : '';
 ?>
+  <select name="<?php echo esc_attr($name); ?>" id="<?php echo esc_attr($name); ?>" <?php echo $disabled === true ? ' disabled' : ''; ?> title="<?php echo esc_attr($tooltip); ?>">
+    <?php
+      foreach ( $options as $opt_key => $opt_value ) {
+        echo '<option value="' . esc_attr( $opt_key ) . '" '
+          . selected($value, $opt_key, false )
+          . '>' . esc_html($opt_value) . '</option>';
+      }
+    ?>
+  </select>
+  <?php if ($description) { ?>
+    <label class="description" for="<?php echo esc_attr($name); ?>">
+      <?php echo esc_html($description); ?>
+    </label>
+  <?php } ?>
+  <?php if ($hint) { ?>
+    <div class="openporte-hint"><?php echo wp_kses($hint, OpenPortePlugin::$hint_allowed_tags); ?></div>
+  <?php } ?>
+<?php
+}
+
+/**
+ * Renderer for the Expiration setting: a preset <select> plus a "Custom"
+ * choice revealing a number input (0–14400 seconds). The number input's name,
+ * openporte_expires_custom, is a plain form field, NOT a registered option:
+ * openporte_sanitize_expires() reads it when the select submits 'custom'.
+ * public/admin.js toggles the input's visibility with the select.
+ * 
+ * @since 1.28.0
+ */
+function openporte_settings_expires_callback(array $args)
+{
+  $name = $args['name'];
+  $hint = isset($args['hint']) ? $args['hint'] : null;
+  $value = absint(get_option($name));
+  $presets = array(
+    300 => __('5 minutes', 'openporte'),
+    1800 => __('30 minutes', 'openporte'),
+    3600 => __('1 hour', 'openporte'),
+  );
+  // Any stored value outside the presets (e.g. a pre-1.28 '14400' or '0')
+  // renders as "Custom" with the number input pre-filled — no migration needed.
+  $is_custom = !isset($presets[$value]);
+?>
   <select name="<?php echo esc_attr($name); ?>" id="<?php echo esc_attr($name); ?>">
   <?php
-    foreach ( $options as $opt_key => $opt_value ) {
-      echo '<option value="' . esc_attr( $opt_key ) . '" '
-        . (in_array($opt_key, $spamfilter_options, true) ? ' data-spamfilter ' : '')
-        . selected($value, $opt_key, false )
-        . '>' . esc_html($opt_value) . '</option>';
+    foreach ( $presets as $preset_seconds => $preset_label ) {
+      echo '<option value="' . esc_attr( $preset_seconds ) . '" '
+        . selected($value, $preset_seconds, false )
+        . '>' . esc_html($preset_label) . '</option>';
     }
   ?>
+    <option value="custom" <?php selected($is_custom); ?>><?php echo esc_html__('Custom', 'openporte'); ?></option>
   </select>
-  <label class="description" for="<?php echo esc_attr($name); ?>"><?php echo esc_html($description) ?></label>
+  <input type="number" name="openporte_expires_custom" id="openporte_expires_custom" min="0" max="14400" step="1" value="<?php echo esc_attr($value); ?>"<?php echo $is_custom ? '' : ' style="display:none"'; ?>>
   <?php if ($hint) { ?>
-  <div style="opacity:0.7;font-size:85%;margin-top:3px"><?php echo esc_html($hint); ?></div>
+    <div class="openporte-hint"><?php echo wp_kses($hint, OpenPortePlugin::$hint_allowed_tags); ?></div>
   <?php } ?>
 <?php
 }

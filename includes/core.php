@@ -5,82 +5,65 @@ if (!defined('ABSPATH')) exit;
 class OpenPortePlugin
 {
   public static $instance;
-
   public static $language = "";
-
   public static $widget_script_src = "";
-
   public static $wp_script_src = "";
-
   public static $admin_script_src = "";
-
   public static $admin_css_src = "";
-
   public static $custom_script_src = "";
-
   public static $widget_style_src = "";
-
   public static $version = "0.0.0";
-
   public static $widget_version = "0.0.0";
-
+  public static $option_version = "openporte_version";
   public static $option_api = "openporte_api";
-
   public static $option_api_custom_url = "openporte_api_custom_url";
-
   public static $option_secret = "openporte_secret";
-
   public static $option_complexity = "openporte_complexity";
-
   public static $option_expires = "openporte_expires";
-
-  public static $option_blockspam = "openporte_blockspam";
-
+  public static $option_algorithm = "openporte_algorithm";
   public static $option_auto = "openporte_auto";
-
   public static $option_floating = "openporte_floating";
-
   public static $option_delay = "openporte_delay";
-
   public static $option_hidefooter = "openporte_hidefooter";
-
   public static $option_hidelogo = "openporte_hidelogo";
-
   public static $option_integration_coblocks = "openporte_integration_coblocks";
-
   public static $option_integration_contact_form_7 = "openporte_integration_contact_form_7";
-
   public static $option_integration_custom = "openporte_integration_custom";
-
   public static $option_integration_elementor = "openporte_integration_elementor";
-
   public static $option_integration_formidable = "openporte_integration_formidable";
-
   public static $option_integration_forminator = "openporte_integration_forminator";
-
   public static $option_integration_gravityforms = "openporte_integration_gravityforms";
-
   public static $option_integration_woocommerce_login = "openporte_integration_woocommerce_login";
-
   public static $option_integration_woocommerce_register = "openporte_integration_woocommerce_register";
-
   public static $option_integration_woocommerce_reset_password = "openporte_integration_woocommerce_reset_password";
-
   public static $option_integration_html_forms = "openporte_integration_html_forms";
-
   public static $option_integration_wordpress_login = "openporte_integration_wordpress_login";
-
   public static $option_integration_wordpress_register = "openporte_integration_wordpress_register";
-
   public static $option_integration_wordpress_reset_password = "openporte_integration_wordpress_reset_password";
-
   public static $option_integration_wordpress_comments = "openporte_integration_wordpress_comments";
-
   public static $option_integration_wpdiscuz = "openporte_integration_wpdiscuz";
-
   public static $option_integration_wpforms = "openporte_integration_wpforms";
-
   public static $option_integration_enfold_theme = "openporte_integration_enfold_theme";
+
+  /**
+   * Extra pause, in milliseconds, added to verification when the Verification
+   * Delay setting is on. Single source of truth: the widget attribute and the
+   * settings-page hint are both derived from it.
+   *
+   * This is a perception knob, not a security control. ALTCHA v2's `delay` is a
+   * flat sleep stacked on top of the proof-of-work, not a minimum-duration floor
+   * (that is a v3 attribute the bundled widget does not have), so it costs an
+   * attacker nothing — a bot simply runs more threads while others wait. It is
+   * offered because a visible pause reads as work being done, which raises
+   * perceived trustworthiness. Complexity is the setting that actually raises
+   * the cost for bots.
+   *
+   * 500 is a deliberate guess, not a measured or tuned value.
+   *
+   * @since 1.28.0
+   * @var int
+   */
+  public static $delay_ms = 500;
 
   public static $html_espace_allowed_tags = array(
     'altcha-widget' => array(
@@ -92,8 +75,6 @@ class OpenPortePlugin
       'delay' => array(),
       'hidelogo' => array(),
       'hidefooter' => array(),
-      'blockspam' => array(),
-      'spamfilter' => array(),
       'name' => array(),
     ),
     'div' => array(
@@ -111,7 +92,15 @@ class OpenPortePlugin
     'noscript' => array(),
   );
 
-  public $spamfilter_result = null;
+  // Formatting tags allowed in settings hints (see admin/options.php).
+  // Everything else is stripped.
+  public static $hint_allowed_tags = array(
+    'br'     => array(),
+    'em'     => array(),
+    'strong' => array(),
+    'code'   => array(),
+    'a'      => array( 'href' => true, 'target' => true, 'rel' => true ),
+  );
 
   public function init()
   {
@@ -145,6 +134,38 @@ class OpenPortePlugin
     return get_option(OpenPortePlugin::$option_expires);
   }
 
+  public static function get_allowed_algorithms()
+  {
+    // Mirrors the ALTCHA spec's permitted algorithms. The vendored widget
+    // enforces the same set internally (a module-scope constant in
+    // public/altcha.min.js, not exposed on its public API — and a browser
+    // runtime value would be unreachable from PHP anyway), so this array is
+    // our server-side copy of the spec constant. Re-check on widget upgrade;
+    // see docs/agents/altcha-upstream.md (upgrade procedure).
+    return array('SHA-256', 'SHA-384', 'SHA-512');
+  }
+
+  public function get_algorithm()
+  {
+    $algorithm = get_option(OpenPortePlugin::$option_algorithm);
+    // Default to SHA-256 when unset or invalid: every release before 1.28
+    // hardcoded it, so upgraded sites keep verifying their in-flight
+    // challenges, and custom ALTCHA-compatible backends default to it too.
+    // New installs are seeded with SHA-512 on activation.
+    return in_array($algorithm, OpenPortePlugin::get_allowed_algorithms(), true)
+      ? $algorithm
+      : 'SHA-256';
+  }
+
+  /**
+   * Map an ALTCHA algorithm label to the PHP hash() identifier.
+   * 'SHA-256' -> 'sha256', 'SHA-384' -> 'sha384', 'SHA-512' -> 'sha512'.
+   */
+  public static function hash_ident($algorithm)
+  {
+    return strtolower(str_replace('-', '', $algorithm));
+  }
+
   public function get_secret()
   {
     return trim(get_option(OpenPortePlugin::$option_secret));
@@ -160,11 +181,6 @@ class OpenPortePlugin
     return get_option(OpenPortePlugin::$option_hidefooter);
   }
 
-  public function get_blockspam()
-  {
-    return get_option(OpenPortePlugin::$option_blockspam);
-  }
-
   public function get_auto()
   {
     return trim(get_option(OpenPortePlugin::$option_auto));
@@ -172,101 +188,110 @@ class OpenPortePlugin
 
   public function get_floating()
   {
-    return trim(get_option(OpenPortePlugin::$option_floating));
+    return get_option(OpenPortePlugin::$option_floating);
   }
 
   public function get_delay()
   {
-    return trim(get_option(OpenPortePlugin::$option_delay));
+    return get_option(OpenPortePlugin::$option_delay);
   }
 
   public function get_integration_coblocks()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_coblocks));
+    return get_option(OpenPortePlugin::$option_integration_coblocks);
   }
 
   public function get_integration_contact_form_7()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_contact_form_7));
+    return get_option(OpenPortePlugin::$option_integration_contact_form_7);
   }
 
+  /**
+   * Returns the "Custom HTML" integration option value.
+   *
+   * @since 1.28.0 Deprecated — the Custom HTML integration is scheduled for
+   *               removal in the next major release; place the [openporte]
+   *               shortcode instead.
+   * @deprecated 1.28.0
+   */
   public function get_integration_custom()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_custom));
+    _deprecated_function(__METHOD__, '1.28.0', 'the [openporte] shortcode');
+    return get_option(OpenPortePlugin::$option_integration_custom);
   }
 
   public function get_integration_elementor()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_elementor));
+    return get_option(OpenPortePlugin::$option_integration_elementor);
   }
 
   public function get_integration_enfold_theme() {
-    return trim(get_option(OpenPortePlugin::$option_integration_enfold_theme));
+    return get_option(OpenPortePlugin::$option_integration_enfold_theme);
   }
 
   public function get_integration_formidable()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_formidable));
+    return get_option(OpenPortePlugin::$option_integration_formidable);
   }
 
   public function get_integration_forminator()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_forminator));
+    return get_option(OpenPortePlugin::$option_integration_forminator);
   }
 
   public function get_integration_gravityforms()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_gravityforms));
+    return get_option(OpenPortePlugin::$option_integration_gravityforms);
   }
 
   public function get_integration_woocommerce_register()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_woocommerce_register));
+    return get_option(OpenPortePlugin::$option_integration_woocommerce_register);
   }
 
   public function get_integration_woocommerce_reset_password()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_woocommerce_reset_password));
+    return get_option(OpenPortePlugin::$option_integration_woocommerce_reset_password);
   }
 
   public function get_integration_woocommerce_login()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_woocommerce_login));
+    return get_option(OpenPortePlugin::$option_integration_woocommerce_login);
   }
 
   public function get_integration_html_forms()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_html_forms));
+    return get_option(OpenPortePlugin::$option_integration_html_forms);
   }
 
   public function get_integration_wordpress_register()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_wordpress_register));
+    return get_option(OpenPortePlugin::$option_integration_wordpress_register);
   }
 
   public function get_integration_wordpress_reset_password()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_wordpress_reset_password));
+    return get_option(OpenPortePlugin::$option_integration_wordpress_reset_password);
   }
 
   public function get_integration_wordpress_login()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_wordpress_login));
+    return get_option(OpenPortePlugin::$option_integration_wordpress_login);
   }
 
   public function get_integration_wordpress_comments()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_wordpress_comments));
+    return get_option(OpenPortePlugin::$option_integration_wordpress_comments);
   }
 
   public function get_integration_wpdiscuz()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_wpdiscuz));
+    return get_option(OpenPortePlugin::$option_integration_wpdiscuz);
   }
 
   public function get_integration_wpforms()
   {
-    return trim(get_option(OpenPortePlugin::$option_integration_wpforms));
+    return get_option(OpenPortePlugin::$option_integration_wpforms);
   }
 
 
@@ -319,11 +344,25 @@ class OpenPortePlugin
     return $translations;
   }
 
+  /**
+   * Collects every integration option value into one list.
+   *
+   * Existed solely to feed has_active_integrations(); dead code together with
+   * it since upstream 1.21.0 removed the global script-enqueue gate (see #62).
+   * The openporte_integrations filter inside only ever fired through this
+   * method, so it goes with it.
+   *
+   * @since 1.28.0 Deprecated, no replacement — removal in the next major release.
+   * @deprecated 1.28.0
+   */
   public function get_integrations()
   {
+    _deprecated_function(__METHOD__, '1.28.0');
     $integrations = array(
       $this->get_integration_contact_form_7(),
-      $this->get_integration_custom(),
+      // Reads the option directly: the deprecated getter would log a second,
+      // misleading "use the shortcode" notice for callers of this method.
+      get_option(OpenPortePlugin::$option_integration_custom),
       $this->get_integration_elementor(),
       $this->get_integration_enfold_theme(),
       $this->get_integration_forminator(),
@@ -344,11 +383,23 @@ class OpenPortePlugin
     return apply_filters_deprecated('altcha_integrations', array($integrations), '1.27.0', 'openporte_integrations');
   }
 
+  /**
+   * Whether at least one integration option is enabled.
+   *
+   * Dead code since upstream 1.21.0: its only caller was the global
+   * script-enqueue gate removed in that release (see #62).
+   *
+   * @since 1.28.0 Deprecated, no replacement — removal in the next major release.
+   * @deprecated 1.28.0
+   */
   public function has_active_integrations()
   {
+    _deprecated_function(__METHOD__, '1.28.0');
     $integrations = $this->get_integrations();
 
-    return in_array("captcha", $integrations, true) || in_array("captcha_spamfilter", $integrations, true) || in_array("shortcode", $integrations, true);
+    // Checkbox era: any truthy option value means the integration is enabled
+    // (legacy mode strings are normalized to 0/1 on upgrade).
+    return array_filter($integrations) !== array();
   }
 
   public function random_secret()
@@ -424,36 +475,40 @@ class OpenPortePlugin
       || !isset($data->algorithm, $data->verificationData, $data->signature)) {
       return false;
     }
-    $alg_ok = ($data->algorithm === 'SHA-256');
-    $calculated_hash = hash('sha256', $data->verificationData, true);
-    $calculated_signature = hash_hmac('sha256', $calculated_hash, $hmac_key);
+    // Same configured algorithm as verify_solution(). Preserve the true (raw
+    // binary) flag on hash() — removing it breaks all verification.
+    $algorithm = $this->get_algorithm();
+    $hash_ident = OpenPortePlugin::hash_ident($algorithm);
+    $alg_ok = ($data->algorithm === $algorithm);
+    $calculated_hash = hash($hash_ident, $data->verificationData, true);
+    $calculated_signature = hash_hmac($hash_ident, $calculated_hash, $hmac_key);
     // hash_equals: constant-time comparison so the HMAC can't be recovered via timing.
     $signature_ok = hash_equals($calculated_signature, $data->signature);
     if (!($alg_ok && $signature_ok)) {
       return false;
     }
-    $this->spamfilter_result = array();
-    parse_str($data->verificationData, $this->spamfilter_result);
-    // Mirror verify_solution() and the ALTCHA reference (verified === true &&
-    // expire > now): a signed server payload is only valid while unexpired and
-    // explicitly verified. Each check is applied only when the backend supplies
-    // the field, so a minimal custom backend that omits them keeps working.
-    if (isset($this->spamfilter_result['expire'])) {
-      $expire = intval($this->spamfilter_result['expire'], 10);
+    // The spam-filter classification is gone (issue #6), but expire/verified
+    // are protocol-level validity checks, not spam plumbing. Mirror the ALTCHA
+    // reference (verified === true && expire > now): a signed server payload is
+    // only valid while unexpired and explicitly verified — without the expire
+    // check a once-valid token could be replayed forever. Each check applies
+    // only when the backend supplies the field, so a minimal custom backend
+    // that omits them keeps working.
+    $verification = array();
+    parse_str($data->verificationData, $verification);
+    if (isset($verification['expire'])) {
+      $expire = intval($verification['expire'], 10);
       if ($expire > 0 && $expire < time()) {
         return false;
       }
     }
-    if (isset($this->spamfilter_result['verified'])) {
-      $verified_flag = strtolower((string) $this->spamfilter_result['verified']);
+    if (isset($verification['verified'])) {
+      $verified_flag = strtolower((string) $verification['verified']);
       if (in_array($verified_flag, array('', '0', 'false', 'no'), true)) {
         return false;
       }
     }
-    // Absent classification is treated as "not spam" (isset-guarded to avoid a
-    // warning); only an explicit BAD classification blocks the submission.
-    return !isset($this->spamfilter_result['classification'])
-      || $this->spamfilter_result['classification'] !== 'BAD';
+    return true;
   }
 
   public function verify_solution($payload, $hmac_key = null)
@@ -476,10 +531,14 @@ class OpenPortePlugin
         }
       }
     }
-    $alg_ok = ($data->algorithm === 'SHA-256');
-    $calculated_challenge = hash('sha256', $data->salt . $data->number);
+    // The payload must use the configured algorithm (see get_algorithm(); in
+    // Custom mode this must match the backend, hence the settings hint).
+    $algorithm = $this->get_algorithm();
+    $hash_ident = OpenPortePlugin::hash_ident($algorithm);
+    $alg_ok = ($data->algorithm === $algorithm);
+    $calculated_challenge = hash($hash_ident, $data->salt . $data->number);
     $challenge_ok = ($data->challenge === $calculated_challenge);
-    $calculated_signature = hash_hmac('sha256', $data->challenge, $hmac_key);
+    $calculated_signature = hash_hmac($hash_ident, $data->challenge, $hmac_key);
     // hash_equals: constant-time comparison so the HMAC can't be recovered via timing.
     $signature_ok = hash_equals($calculated_signature, $data->signature);
     $verified = ($alg_ok && $challenge_ok && $signature_ok);
@@ -508,46 +567,70 @@ class OpenPortePlugin
     if (substr($salt, -1) !== '&') {
       $salt .= '&';
     }
-    switch ($complexity) {
-      case 'low':
-        $min_secret = 100;
-        $max_secret = 1000;
-        break;
-      case 'medium':
-        $min_secret = 1000;
-        $max_secret = 20000;
-        break;
-      case 'high':
-        $min_secret = 10000;
-        $max_secret = 100000;
-        break;
-      default:
-        $min_secret = 100;
-        $max_secret = 10000;
-    }
-    $secret_number = random_int($min_secret, $max_secret);
-    $challenge = hash('sha256', $salt . $secret_number);
-    $signature = hash_hmac('sha256', $challenge, $hmac_key);
+    $matrix = OpenPortePlugin::get_complexity_matrix();
+    // 'low' is the fallback for unknown/legacy stored values.
+    $range = isset($matrix[$complexity]) ? $matrix[$complexity] : $matrix['low'];
+    $secret_number = random_int($range['min'], $range['max']);
+    $algorithm = $this->get_algorithm();
+    $hash_ident = OpenPortePlugin::hash_ident($algorithm);
+    $challenge = hash($hash_ident, $salt . $secret_number);
+    $signature = hash_hmac($hash_ident, $challenge, $hmac_key);
     $response = [
-      'algorithm' => 'SHA-256',
+      'algorithm' => $algorithm,
       'challenge' => $challenge,
-      'maxnumber' => $max_secret,
+      'maxnumber' => $range['max'],
       'salt' => $salt,
       'signature' => $signature
     ];
     return $response;
   }
 
+  /**
+   * Proof-of-work complexity matrix — the single authoritative definition of
+   * the difficulty ranges. The widget brute-forces 0..maxnumber, so 'max'
+   * bounds the worst case and the min..max window sets the average work.
+   *
+   * Worst-case solve times measured on real devices (SHA-512, worker pool,
+   * top of each band) — see local/benchmarks/pow-benchmarks-2026-07.md:
+   *
+   *                                       Low        Medium     High
+   *   desktop/laptop, 2019 or newer       0.1–0.8s   0.2–1.2s   0.3–1.7s
+   *   phone/tablet, current, Low Power    1.0s       1.6s       2.3s
+   *   phone, ~10 years old                1.6s       2.5s       3.7s
+   *
+   * Device age dominates, not the browser engine — the spread across engines
+   * on one machine is far smaller than the spread across device age. The
+   * widget sizes its worker pool from navigator.hardwareConcurrency, which is
+   * commonly capped for fingerprinting resistance: WebKit returns a fixed 4 on
+   * iOS and 8 on macOS whatever the SoC, while Firefox and Brave clamp it
+   * under user-adjustable privacy settings. The times above are therefore the
+   * capped case — the conservative one, and the one privacy-conscious visitors
+   * actually get.
+   *
+   * Sized for hardware back to ~2016; pre-2015 devices still work but are
+   * deliberately not sized for (they land near 2.6 / 4.1 / 5.9s).
+   *
+   * Filterable so a site can tune difficulty without forking the plugin:
+   * add_filter('openporte_complexity_matrix', ...). A 'low' entry must always
+   * exist — it is the fallback for unknown/legacy stored values.
+   */
+  public static function get_complexity_matrix()
+  {
+    $matrix = array(
+      'low'    => array('min' =>  50000, 'max' =>  70000),
+      'medium' => array('min' =>  90000, 'max' => 110000),
+      'high'   => array('min' => 140000, 'max' => 160000),
+    );
+    return apply_filters('openporte_complexity_matrix', $matrix);
+  }
+
   public function get_widget_attrs($mode, $language = null, $name = null)
   {
     $challengeurl = $this->get_challengeurl();
-    $api = $this->get_api();
     $floating = $this->get_floating();
     $delay = $this->get_delay();
-    $can_hide_branding = $api === 'selfhosted' || $api === 'custom';
-    $hidelogo = $can_hide_branding && $this->get_hidelogo();
-    $hidefooter = $can_hide_branding && $this->get_hidefooter();
-    $blockspam = $this->get_blockspam();
+    $hidelogo = $this->get_hidelogo();
+    $hidefooter = $this->get_hidefooter();
     $auto = $this->get_auto();
     $strings = wp_json_encode($this->get_translations($language));
     $attrs = array(
@@ -564,19 +647,13 @@ class OpenPortePlugin
       $attrs['floating'] = 'auto';
     }
     if ($delay) {
-      $attrs['delay'] = '1500';
+      $attrs['delay'] = (string) OpenPortePlugin::$delay_ms;
     }
     if ($hidelogo) {
       $attrs['hidelogo'] = '1';
     }
     if ($hidefooter) {
       $attrs['hidefooter'] = '1';
-    }
-    if ($blockspam) {
-      $attrs['blockspam'] = '1';
-    }
-    if ($mode === "captcha_spamfilter") {
-      $attrs['spamfilter'] = '1';
     }
     $attrs = apply_filters('openporte_widget_attrs', $attrs, $mode, $language, $name);
     // Deprecated alias kept for back-compat; remove in a future release.
