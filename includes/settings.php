@@ -6,10 +6,12 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  * Null-safe sanitizer for the custom Challenge URL option.
  *
  * When API Mode is "Self-hosted" the Challenge URL input is disabled client-side
- * (see public/admin.js), so the browser does not submit it. WordPress then passes
- * null to the sanitize callback. Calling esc_url_raw(null) would hand null to
- * ltrim() and raise a PHP 8.1+ "Passing null to parameter #1" deprecation, whose
- * output breaks the post-save redirect ("headers already sent" / blank page).
+ * (see public/admin.js), so the browser does not submit it. wp-admin/options.php
+ * still calls update_option() for every registered setting, and the resulting
+ * sanitize_option() call passes null to this callback. Calling esc_url_raw(null)
+ * would hand null to ltrim() and raise a PHP 8.1+ "Passing null to parameter #1"
+ * deprecation, whose output breaks the post-save redirect ("headers already
+ * sent" / blank page).
  *
  * For a missing field (null) we keep the previously stored URL, so it survives a
  * save made while in Self-hosted mode and is still there when the user switches
@@ -34,12 +36,112 @@ function openporte_sanitize_challenge_url( $value ) {
  * "Custom" is selected the <select> submits the literal string 'custom' and
  * the real value comes from the number input. Allowed range: 0–14400 seconds,
  * where 0 means no expiry (None) and 14400 (4 hours) is the historical maximum.
+ *
+ * The range is unchanged in 1.29.0: out-of-range values are flagged, never
+ * rejected or migrated. Hard bounds are a later, breaking-config release.
+ *
+ * @since 1.29.0 Preserves the stored value when the field is absent (it is
+ *               disabled and therefore omitted in Custom mode, after which
+ *               WordPress passes null to the sanitizer), and warns about the
+ *               0 / below-60 values under review.
  */
 function openporte_sanitize_expires( $value ) {
+  if ( null === $value ) {
+    // The browser omits this disabled Custom-mode field, but wp-admin/options.php
+    // still calls update_option() for every registered setting. That null value
+    // reaches this callback through sanitize_option(); without the guard,
+    // absint( null ) = 0 would silently rewrite every Custom-mode save to
+    // "never expires" — the worst possible replay configuration. Same pattern as
+    // openporte_sanitize_challenge_url().
+    return (int) get_option( OpenPortePlugin::$option_expires, '300' );
+  }
   if ( 'custom' === $value && isset( $_POST['openporte_expires_custom'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- wp-admin/options.php verifies the settings nonce before sanitize callbacks run; absint() below is the sanitizer.
     $value = wp_unslash( $_POST['openporte_expires_custom'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
   }
-  return min( absint( $value ), 14400 );
+  $expires = min( absint( $value ), 14400 );
+  openporte_warn_expires( $expires );
+  return $expires;
+}
+
+/**
+ * Classify an Expiration value against the advisory thresholds.
+ *
+ * The thresholds live here alone. Two surfaces report them: the
+ * _doing_it_wrong() advisory at save time (openporte_warn_expires(), for
+ * developers and WP-CLI) and the settings-screen notice
+ * (openporte_evaluate_expires_setting(), admin/healthcheck.php). They word it
+ * differently because their audiences differ, but they must agree on which
+ * values are bad — and #103 turns these advisories into enforcement, at which
+ * point this is the one place that changes.
+ *
+ * @since 1.29.0
+ *
+ * @param int $expires Expiry in seconds.
+ * @return string 'error' for 0 (a challenge that never expires), 'warning'
+ *                below 60 seconds, '' for a value in the recommended range.
+ */
+function openporte_expires_advisory_level( $expires ) {
+  $expires = intval( $expires );
+  if ( 0 === $expires ) {
+    return 'error';
+  }
+
+  return $expires < 60 ? 'warning' : '';
+}
+
+/**
+ * Advisory for Expiration values under review, for developers and WP-CLI.
+ *
+ * Site owners see the matching admin notices on the settings screen (see
+ * admin/healthcheck.php); this is the same information where a script or a
+ * debug log will pick it up. Nothing is rejected: the reuse counter bounds
+ * replay independently of the expiry, which is what makes it safe to warn
+ * first and enforce in a later release.
+ *
+ * @since 1.29.0
+ *
+ * @param int $expires Sanitized expiry in seconds.
+ */
+function openporte_warn_expires( $expires ) {
+  $level = openporte_expires_advisory_level( $expires );
+  if ( 'error' === $level ) {
+    _doing_it_wrong(
+      'openporte_expires',
+      esc_html__( 'An Expiration of 0 means a solved challenge never expires. This value is being evaluated for deprecation; the recommended range is 60-14400 seconds.', 'openporte' ),
+      '1.29.0'
+    );
+  } elseif ( 'warning' === $level ) {
+    _doing_it_wrong(
+      'openporte_expires',
+      sprintf(
+        /* translators: %d is the saved Expiration value, in seconds */
+        esc_html__( 'An Expiration of %d seconds can elapse before a slow device finishes solving the challenge. Values below 60 seconds are being evaluated for deprecation; the recommended range is 60-14400 seconds.', 'openporte' ),
+        absint( $expires )
+      ),
+      '1.29.0'
+    );
+  }
+}
+
+/**
+ * Sanitize the Replay limit setting: how many times one solved challenge may
+ * be accepted before it is refused.
+ *
+ * Same preset-plus-Custom shape as Expiration, with openporte_replaylimit_custom
+ * as the companion number input. Allowed range: 0-100, where 0 disables the
+ * protection. intval() rather than absint() on purpose — a mistyped "-5" must
+ * become 0 (which the admin can see is wrong), never 5.
+ *
+ * @since 1.29.0
+ */
+function openporte_sanitize_replaylimit( $value ) {
+  if ( null === $value ) {
+    return (int) get_option( OpenPortePlugin::$option_replaylimit, OpenPortePlugin::$replaylimit_default );
+  }
+  if ( 'custom' === $value && isset( $_POST['openporte_replaylimit_custom'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- wp-admin/options.php verifies the settings nonce before sanitize callbacks run; intval() below is the sanitizer.
+    $value = wp_unslash( $_POST['openporte_replaylimit_custom'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+  }
+  return min( max( 0, intval( $value ) ), 100 );
 }
 
 /**
@@ -48,6 +150,31 @@ function openporte_sanitize_expires( $value ) {
  */
 function openporte_sanitize_algorithm( $value ) {
   return in_array( $value, OpenPortePlugin::get_allowed_algorithms(), true ) ? $value : 'SHA-256';
+}
+
+/**
+ * Sanitize the Complexity setting.
+ *
+ * The field is disabled in Custom API mode (the backend owns the complexity),
+ * so the browser omits it. wp-admin/options.php still updates every registered
+ * setting, causing null to reach this callback through sanitize_option().
+ * Without a guard, sanitize_text_field( null ) returns '' and would silently
+ * wipe the stored complexity, which then falls back to 'low' on the next
+ * Self-hosted save. Same null-safe pattern as openporte_sanitize_challenge_url().
+ *
+ * Only the levels in get_complexity_matrix() are accepted, mirroring
+ * openporte_sanitize_algorithm(); anything else falls back to 'low', matching
+ * OpenPortePlugin::generate_challenge()'s own fallback for an unknown stored
+ * value.
+ *
+ * @since 1.29.0
+ */
+function openporte_sanitize_complexity( $value ) {
+  if ( null === $value ) {
+    return (string) get_option( OpenPortePlugin::$option_complexity, '' );
+  }
+  $value = sanitize_text_field( (string) $value );
+  return array_key_exists( $value, OpenPortePlugin::get_complexity_matrix() ) ? $value : 'low';
 }
 
 if (is_admin()) {
@@ -76,13 +203,23 @@ if (is_admin()) {
     register_setting(
       'openporte_options',
       OpenPortePlugin::$option_complexity,
-      array( 'sanitize_callback' => 'sanitize_text_field' )
+      array( 'sanitize_callback' => 'openporte_sanitize_complexity' )
     );
 
     register_setting(
       'openporte_options',
       OpenPortePlugin::$option_expires,
       array( 'sanitize_callback' => 'openporte_sanitize_expires' )
+    );
+
+    register_setting(
+      'openporte_options',
+      OpenPortePlugin::$option_replaylimit,
+      array(
+        'type' => 'integer',
+        'sanitize_callback' => 'openporte_sanitize_replaylimit',
+        'default' => OpenPortePlugin::$replaylimit_default,
+      )
     );
 
     register_setting(
@@ -175,8 +312,14 @@ if (is_admin()) {
       array(
         "name" => OpenPortePlugin::$option_secret,
         "tooltip" => __('A secret key used to sign and verify challenges.', 'openporte'),
-        "hint" => __('OpenPorte generates a random secret automatically. Change it only if another application needs to use the same secret.<br/>In Custom API Mode, this value <strong>must exactly match</strong> the shared secret (sometimes called the HMAC secret) configured in your backend.', 'openporte'),
-        "display_toggle" => true
+        // Two concatenated strings so the long-standing first sentence keeps
+        // its existing translations; only the actions text is new.
+        "hint" => __('OpenPorte generates a random secret automatically. Change it only if another application needs to use the same secret.<br/>In Custom API Mode, this value <strong>must exactly match</strong> the shared secret (sometimes called the HMAC secret) configured in your backend.', 'openporte')
+          . '<br/>'
+          . __('Copy places the current secret on the clipboard. Regenerate fills in a fresh random secret; it only takes effect when you save changes, and challenges already issued with the old secret then stop verifying. In Custom API Mode, saving a new secret also breaks verification of new submissions until you update the secret on your backend to match.', 'openporte'),
+        "display_toggle" => true,
+        "display_copy" => true,
+        "display_regenerate" => true
       )
     );
 
@@ -218,6 +361,11 @@ if (is_admin()) {
       'openporte_general_settings_section',
       array(
         "name" => OpenPortePlugin::$option_complexity,
+        // The setting is inert in Custom mode: the backend enforces the complexity.
+        // Showing an editable control there would promise something the plugin cannot deliver.
+        'disabled' => $custom_api_mode_active,
+        'selfhosted_only' => true,
+        'disabled_note' => __('Disabled in Custom mode: the backend sets the challenge complexity.', 'openporte'),
         "hint" => __('Select the PoW complexity for the widget: the higher the complexity, the longer visitors (and bots) work to solve the challenge.<br/>Even High is usually solved in under a second on a recent computer; on older phones it can take a few seconds. High is roughly 2–3× the work of Low.', 'openporte'),
         "options" => $openporte_complexity_options,
       )
@@ -231,7 +379,31 @@ if (is_admin()) {
       'openporte_general_settings_section',
       array(
         "name" => OpenPortePlugin::$option_expires,
-        "hint" => __('Life-span of a challenge. Custom accepts 0 to 14400 seconds, where 0 means no expiry (None) and 14400 is 4 hours.', 'openporte'),
+        // The setting is inert in Custom mode: the backend embeds the expiry in
+        // the salt of every challenge it serves, and that is the value
+        // OpenPorte enforces. Showing an editable control there would promise
+        // something the plugin cannot deliver.
+        'disabled' => $custom_api_mode_active,
+        'disabled_note' => __('Disabled in Custom mode: the backend sets the challenge expiry.', 'openporte'),
+        // Two concatenated strings so the long-standing first sentence keeps
+        // its existing translations; only the guidance is new.
+        "hint" => __('Life-span of a challenge. Custom accepts 0 to 14400 seconds, where 0 means no expiry and 14400 is 4 hours.', 'openporte')
+          . '<br/>'
+          . __('Above 300 seconds the window in which a solved challenge can be replayed grows, though Replay limit still bounds how often one is accepted. Below 60 seconds a challenge can expire before a slow device finishes solving it, and 0 means it never expires at all — both are discouraged and are being evaluated for deprecation.', 'openporte'),
+      )
+    );
+
+    add_settings_field(
+      'openporte_settings_replaylimit_field',
+      '<label for="' . OpenPortePlugin::$option_replaylimit . '">' . __('Replay limit', 'openporte') . '</label>',
+      'openporte_settings_replaylimit_callback',
+      'openporte_admin',
+      'openporte_general_settings_section',
+      array(
+        "name" => OpenPortePlugin::$option_replaylimit,
+        "hint" => __('How many times one solved challenge may be accepted. This applies in both API Modes.', 'openporte')
+          . '<br/>'
+          . __('A visitor whose form comes back with an unrelated error (a missing field, a mistyped password) resubmits the same challenge, so a small allowance keeps those submissions working; every extra use is also one more replay available to a bot. Custom accepts 0 to 100, where 0 accepts a solved challenge for as long as it is valid — the behaviour of releases before 1.29.0, and not recommended.', 'openporte'),
       )
     );
 

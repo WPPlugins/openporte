@@ -222,9 +222,14 @@ function openporte_settings_text_callback(array $args)
 
 /**
  * Renderer for password input settings fields. Includes an optional Show/Hide
- * toggle button controlled by the `display_toggle` arg.
- * 
+ * toggle button controlled by the `display_toggle` arg, plus optional Copy and
+ * Regenerate action buttons controlled by `display_copy` / `display_regenerate`
+ * (see public/admin.js for their behaviour). The action buttons are keyed on
+ * class + data-target only — never DOM position — so the planned move from
+ * buttons to in-field icons (#70) is a markup/CSS change with no JS impact.
+ *
  * @since 1.28.0
+ * @since 1.29.0 Added the `display_copy` and `display_regenerate` args.
  */
 function openporte_settings_password_callback(array $args)
 {
@@ -233,6 +238,8 @@ function openporte_settings_password_callback(array $args)
   $placeholder = isset($args['placeholder']) ? $args['placeholder'] : null;
   $disabled = isset($args['disabled']) ? $args['disabled'] : false;
   $display_toggle = isset($args['display_toggle']) ? $args['display_toggle'] : false;
+  $display_copy = isset($args['display_copy']) ? $args['display_copy'] : false;
+  $display_regenerate = isset($args['display_regenerate']) ? $args['display_regenerate'] : false;
   $description = isset($args['description']) ? $args['description'] : null;
   $tooltip = isset($args['tooltip']) ? $args['tooltip'] : '';
   $class = 'openporte-large-text';
@@ -260,6 +267,21 @@ function openporte_settings_password_callback(array $args)
       data-label-show="<?php echo esc_attr__('Show', 'openporte'); ?>"
       data-label-hide="<?php echo esc_attr__('Hide', 'openporte'); ?>">
       <?php echo esc_html__('Show', 'openporte'); ?>
+    </button>
+  <?php endif; ?>
+  <?php if ($display_copy === true): ?>
+    <button type="button" class="button button-secondary openporte-copy-password"
+      data-target="<?php echo esc_attr($name); ?>"
+      data-label-copy="<?php echo esc_attr__('Copy', 'openporte'); ?>"
+      data-label-copied="<?php echo esc_attr__('Copied!', 'openporte'); ?>"
+      data-label-failed="<?php echo esc_attr__('Copy failed', 'openporte'); ?>">
+      <?php echo esc_html__('Copy', 'openporte'); ?>
+    </button>
+  <?php endif; ?>
+  <?php if ($display_regenerate === true): ?>
+    <button type="button" class="button button-secondary openporte-regenerate-secret"
+      data-target="<?php echo esc_attr($name); ?>">
+      <?php echo esc_html__('Regenerate', 'openporte'); ?>
     </button>
   <?php endif; ?>
   <?php if ($hint) { ?>
@@ -427,19 +449,38 @@ function openporte_settings_field_callback(array $args)
  * Renderer for select dropdown settings fields. Takes an `options` arg
  * (key => label pairs) and renders a <select> with those options. Displays
  * an optional description label and hint below the field.
+ *
+ * Supports the `disabled_note` arg: a line explaining why the control is
+ * disabled, printed with a `data-selfhosted-note` attribute so public/admin.js
+ * can show/hide it live when the API Mode changes. Same markup as
+ * openporte_render_preset_select().
+ *
+ * The `selfhosted_only` arg means exactly what it means there: the control is
+ * inert in Custom API mode, so it is marked `data-selfhosted-api` and
+ * public/admin.js disables it live when the mode changes. Emitting it here
+ * rather than patching the attribute on in JS keeps the no-JS fallback resting
+ * on the served markup alone.
+ *
+ * @since 1.27.0
+ * @since 1.29.0 Added the `disabled_note` and `selfhosted_only` args.
  */
 function openporte_settings_select_callback(array $args)
 {
   $name = $args['name'];
   $hint = isset($args['hint']) ? $args['hint'] : null;
   $disabled = isset($args['disabled']) ? $args['disabled'] : false;
+  $disabled_note = isset($args['disabled_note']) ? $args['disabled_note'] : null;
+  $selfhosted_only = isset($args['selfhosted_only']) ? $args['selfhosted_only'] : false;
   $description = isset($args['description']) ? $args['description'] : null;
   $tooltip = isset($args['tooltip']) ? $args['tooltip'] : '';
   $options = isset($args['options']) ? $args['options'] : array();
   $setting = get_option($name);
   $value = isset($setting) ? esc_attr($setting) : '';
+  // Inverse of the data-custom-api attribute used by the Challenge URL field:
+  // this control is one Custom mode takes away, not one it needs.
+  $mode_attr = $selfhosted_only ? ' data-selfhosted-api' : '';
 ?>
-  <select name="<?php echo esc_attr($name); ?>" id="<?php echo esc_attr($name); ?>" <?php echo $disabled === true ? ' disabled' : ''; ?> title="<?php echo esc_attr($tooltip); ?>">
+  <select name="<?php echo esc_attr($name); ?>" id="<?php echo esc_attr($name); ?>"<?php echo $mode_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Hardcoded literal attribute name, no dynamic content. ?> <?php echo $disabled === true ? ' disabled' : ''; ?> title="<?php echo esc_attr($tooltip); ?>">
     <?php
       foreach ( $options as $opt_key => $opt_value ) {
         echo '<option value="' . esc_attr( $opt_key ) . '" '
@@ -448,6 +489,11 @@ function openporte_settings_select_callback(array $args)
       }
     ?>
   </select>
+  <?php if ($disabled_note) { ?>
+    <div class="openporte-hint" data-selfhosted-note<?php echo $disabled === true ? '' : ' style="display:none"'; ?>>
+      <em><?php echo esc_html($disabled_note); ?></em>
+    </div>
+  <?php } ?>
   <?php if ($description) { ?>
     <label class="description" for="<?php echo esc_attr($name); ?>">
       <?php echo esc_html($description); ?>
@@ -460,41 +506,139 @@ function openporte_settings_select_callback(array $args)
 }
 
 /**
- * Renderer for the Expiration setting: a preset <select> plus a "Custom"
- * choice revealing a number input (0–14400 seconds). The number input's name,
- * openporte_expires_custom, is a plain form field, NOT a registered option:
- * openporte_sanitize_expires() reads it when the select submits 'custom'.
- * public/admin.js toggles the input's visibility with the select.
- * 
- * @since 1.28.0
+ * Renderer for a preset <select> plus a "Custom" choice revealing a companion
+ * number input — the shape shared by Expiration and Replay limit.
+ *
+ * Generic on purpose: it renders whatever presets it is handed, so another
+ * setting of the same shape needs a three-line callback and no new markup (see
+ * openporte_settings_expires_callback() and
+ * openporte_settings_replaylimit_callback()). This is settings-page markup, not
+ * a public API; the sibling renderer for plain dropdowns is
+ * openporte_settings_select_callback(), and `disabled`, `disabled_note` and
+ * `selfhosted_only` mean the same thing in both.
+ *
+ * The companion input is a plain form field, NOT a registered option: the
+ * setting's sanitize callback reads it when the select submits the literal
+ * string 'custom'. public/admin.js toggles its visibility with the select.
+ * A stored value outside the presets therefore renders as "Custom" with the
+ * number pre-filled, so a value set over WP-CLI displays honestly and no
+ * migration is ever needed.
+ *
+ * @since 1.29.0
+ * @since 1.29.0 Added the `value` arg, for a setting whose reader validates
+ *               the stored option before enforcing it.
+ *
+ * @param array $args {
+ *     @type string $name          Option name. Required.
+ *     @type array  $presets       value => label pairs. Required.
+ *     @type string $custom_name   Companion number input's form field. Required.
+ *     @type int    $min           Minimum accepted by the number input. Required.
+ *     @type int    $max           Maximum accepted by the number input. Required.
+ *     @type string $hint          Explanatory text rendered below. Optional.
+ *     @type bool   $disabled      Render both controls disabled. Optional.
+ *     @type string $disabled_note Line explaining why, shown while disabled.
+ *                                 Optional; also toggled by public/admin.js.
+ *     @type bool   $selfhosted_only Mark the controls as inert in Custom API
+ *                                 mode, so admin.js can disable them live.
+ *     @type int    $value         Value to display, when the setting's own
+ *                                 reader validates the stored option rather
+ *                                 than using it verbatim. Optional; defaults
+ *                                 to the stored option floored at 0.
+ *   }
  */
-function openporte_settings_expires_callback(array $args)
+function openporte_render_preset_select(array $args)
 {
   $name = $args['name'];
+  $presets = $args['presets'];
+  $custom_name = $args['custom_name'];
   $hint = isset($args['hint']) ? $args['hint'] : null;
-  $value = absint(get_option($name));
-  $presets = array(
-    300 => __('5 minutes', 'openporte'),
-    1800 => __('30 minutes', 'openporte'),
-    3600 => __('1 hour', 'openporte'),
-  );
-  // Any stored value outside the presets (e.g. a pre-1.28 '14400' or '0')
-  // renders as "Custom" with the number input pre-filled — no migration needed.
+  $disabled = isset($args['disabled']) ? $args['disabled'] : false;
+  $disabled_note = isset($args['disabled_note']) ? $args['disabled_note'] : null;
+  $selfhosted_only = isset($args['selfhosted_only']) ? $args['selfhosted_only'] : false;
+  // max(0, intval()) rather than absint(): a stored -5 is a broken value, and
+  // showing it as 5 would tell the admin the opposite of what takes effect.
+  // A setting whose reader validates the option further passes `value`.
+  $value = isset($args['value'])
+    ? intval($args['value'])
+    : max(0, intval(get_option($name)));
   $is_custom = !isset($presets[$value]);
+  // Inverse of the data-custom-api attribute used by the Challenge URL field:
+  // these controls are the ones Custom mode takes away, not the ones it needs.
+  $mode_attr = $selfhosted_only ? ' data-selfhosted-api' : '';
 ?>
-  <select name="<?php echo esc_attr($name); ?>" id="<?php echo esc_attr($name); ?>">
+  <select name="<?php echo esc_attr($name); ?>" id="<?php echo esc_attr($name); ?>"<?php echo $mode_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Hardcoded literal attribute name, no dynamic content. ?><?php echo $disabled === true ? ' disabled' : ''; ?>>
   <?php
-    foreach ( $presets as $preset_seconds => $preset_label ) {
-      echo '<option value="' . esc_attr( $preset_seconds ) . '" '
-        . selected($value, $preset_seconds, false )
+    foreach ( $presets as $preset_value => $preset_label ) {
+      echo '<option value="' . esc_attr( $preset_value ) . '" '
+        . selected($value, $preset_value, false )
         . '>' . esc_html($preset_label) . '</option>';
     }
   ?>
     <option value="custom" <?php selected($is_custom); ?>><?php echo esc_html__('Custom', 'openporte'); ?></option>
   </select>
-  <input type="number" name="openporte_expires_custom" id="openporte_expires_custom" min="0" max="14400" step="1" value="<?php echo esc_attr($value); ?>"<?php echo $is_custom ? '' : ' style="display:none"'; ?>>
+  <input type="number" name="<?php echo esc_attr($custom_name); ?>" id="<?php echo esc_attr($custom_name); ?>" min="<?php echo esc_attr($args['min']); ?>" max="<?php echo esc_attr($args['max']); ?>" step="1" value="<?php echo esc_attr((string) $value); ?>"<?php echo $mode_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Hardcoded literal attribute name, no dynamic content. ?><?php echo $is_custom ? '' : ' style="display:none"'; ?><?php echo $disabled === true ? ' disabled' : ''; ?>>
+  <?php if ($disabled_note) { ?>
+    <div class="openporte-hint" data-selfhosted-note<?php echo $disabled === true ? '' : ' style="display:none"'; ?>>
+      <em><?php echo esc_html($disabled_note); ?></em>
+    </div>
+  <?php } ?>
   <?php if ($hint) { ?>
     <div class="openporte-hint"><?php echo wp_kses($hint, OpenPortePlugin::$hint_allowed_tags); ?></div>
   <?php } ?>
 <?php
+}
+
+/**
+ * Renderer for the Expiration setting: presets plus a Custom number input
+ * accepting 0–14400 seconds, read back by openporte_sanitize_expires().
+ *
+ * @since 1.28.0
+ * @since 1.29.0 Rendered through openporte_render_preset_select(), and
+ *               disabled in Custom API mode where the backend owns the expiry.
+ */
+function openporte_settings_expires_callback(array $args)
+{
+  openporte_render_preset_select(array_merge($args, array(
+    'custom_name' => 'openporte_expires_custom',
+    'min' => 0,
+    'max' => 14400,
+    'selfhosted_only' => true,
+    'presets' => array(
+      300 => __('5 minutes', 'openporte'),
+      1800 => __('30 minutes', 'openporte'),
+      3600 => __('1 hour', 'openporte'),
+    ),
+  )));
+}
+
+/**
+ * Renderer for the Replay limit setting: presets plus a Custom number input
+ * accepting 0–100 uses, read back by openporte_sanitize_replaylimit().
+ *
+ * @since 1.29.0
+ */
+function openporte_settings_replaylimit_callback(array $args)
+{
+  // Show the limit that will actually be enforced. get_replaylimit() refuses a
+  // stored value that is not integer-like and falls back to the default, so
+  // reading the raw option here would render "Unlimited" for a stored 0.5
+  // while verify() went on enforcing 5. The filter is deliberately not applied:
+  // this field edits the stored setting, not the runtime override.
+  $openporte_stored_limit = OpenPortePlugin::clamp_replaylimit(
+    get_option(OpenPortePlugin::$option_replaylimit, null)
+  );
+  openporte_render_preset_select(array_merge($args, array(
+    'value' => $openporte_stored_limit === null
+      ? OpenPortePlugin::$replaylimit_default
+      : $openporte_stored_limit,
+    'custom_name' => 'openporte_replaylimit_custom',
+    'min' => 0,
+    'max' => 100,
+    'presets' => array(
+      0 => __('Unlimited (pre-1.29 behaviour)', 'openporte'),
+      1 => __('Single use (strict)', 'openporte'),
+      5 => __('5 uses (recommended)', 'openporte'),
+      10 => __('10 uses', 'openporte'),
+    ),
+  )));
 }

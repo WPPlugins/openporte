@@ -1,9 +1,9 @@
 === OpenPorte Spam Protection ===
 Tags: captcha, spam, anti-spam, anti-bot, altcha
-Stable tag: 1.28.1
+Stable tag: 1.29.0
 Requires at least: 5.6
 Requires PHP: 8.0
-Tested up to: 7.0
+Tested up to: 7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Contributors: huygens-25
@@ -70,6 +70,12 @@ See the Deprecations section for the full list of compatibility aliases and
 what they map to.
 
 == Upgrade Notice ==
+
+= 1.29.0 =
+Solved challenges can no longer be replayed without limit. The new "Replay
+limit" setting (default 5) bounds how often one is accepted; no action needed,
+and resubmitting after a form error still works. Developers: call verify(), not
+verify_solution() or verify_server_signature().
 
 = 1.28.1 =
 This update is only about the new GitHub location and descriptions. Please
@@ -163,7 +169,9 @@ Alternatively, install the plugin manually:
 Not on its own. The shortcode displays the widget; the verification that
 rejects unsolved submissions is performed by the integration for that form
 plugin. For a supported plugin, enable its toggle under Settings → OpenPorte →
-Integrations as well.
+Integrations as well. Two integrations go further: with Contact Form 7 and
+HTML Forms, a widget you placed in the form yourself (the shortcode or a
+hand-written tag) is verified even while the toggle is off.
 
 In a form plugin OpenPorte has no integration for, the shortcode still shows
 the widget and visitors still have to tick it, but nothing checks the result on
@@ -206,6 +214,16 @@ All source code for the plugin, and the ALTCHA widget is available on GitHub. In
 5. Floating UI Captcha
 
 == Changelog ==
+
+= 1.29.0 =
+
+* Added server-side replay protection in both API modes, with a configurable limit (default: 5), fail-open handling and status reporting.
+* Improved expiration guidance and disabled Expiration and Complexity controls in Custom API Mode, where the backend sets them.
+* Contact Form 7 now verifies manually placed widgets even when its integration toggle is off.
+* Malformed token payloads are now rejected without causing PHP errors.
+* Added Copy and Regenerate controls to the Shared secret field.
+* Uninstalling now removes OpenPorte transients.
+* For developers: deprecated direct calls to `verify_solution()` and `verify_server_signature()` in favour of `verify()`, and added the `openporte_replay_limit` filter and `openporte_replay_store_unavailable` action.
 
 = 1.28.1 =
 
