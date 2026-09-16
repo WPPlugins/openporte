@@ -39,7 +39,7 @@ function openporte_options_page_html()
     <div>
       <div style="margin-bottom: 0.3rem;"><b><?php echo esc_html__('Do you like OpenPorte?', 'openporte'); ?></b></div>
       <div style="display:flex;gap: 0.5rem;">
-        <a href="https://wordpress.org/support/plugin/openporte/reviews/" target="_blank" style="display: inline-flex; gap: 0.5rem;">
+        <a href="https://wordpress.org/support/plugin/openporte/reviews/" target="_blank" rel="noopener noreferrer" style="display: inline-flex; gap: 0.5rem;" alt="<?php echo esc_html__('Review OpenPorte on WordPress.org', 'openporte'); ?>">
           <span><?php echo esc_html__('Review it!', 'openporte'); ?></span>
         </a>
       </div>
@@ -74,12 +74,12 @@ function openporte_options_page_html()
       <p>
         <?php
         echo sprintf(
+          /* translators: %1$s and %2$s are the opening and closing tags of a link to the OpenPorte plugin page. */
           esc_html__(
-            /* translators: the placeholders are opening and closing tags for a link (<a> tag) */
-            'Please rate OpenPorte on WordPress.org to help us get the word out.',
+            'Please rate %1$sOpenPorte on WordPress.org%2$s to help us get the word out.',
             'openporte',
           ),
-          '<a href="https://wordpress.org/support/plugin/openporte/reviews/" target="_blank">',
+          '<a href="https://wordpress.org/support/plugin/openporte/" target="_blank" rel="noopener noreferrer">',
           '</a>',
         ); ?>
       </p>
@@ -88,13 +88,13 @@ function openporte_options_page_html()
         echo sprintf(
           /* translators: %1$s and %2$s are the opening and closing tags of a link to the ALTCHA project. */
           esc_html__('Powered by the %1$sALTCHA%2$s proof-of-work open-source project.', 'openporte'),
-          '<a href="https://github.com/altcha-org/altcha" target="_blank">',
+          '<a href="https://github.com/altcha-org/altcha" target="_blank" rel="noopener noreferrer">',
           '</a>',
         ); ?>
       </p>
       <p>
-        <a href="https://github.com/openporte/openporte" target="_blank" style="display: inline-flex; gap: 0.3rem;">
-          <span><?php echo esc_html__('Star OpenPorte on GitHub!', 'openporte'); ?></span>
+        <a href="https://github.com/openporte/openporte" target="_blank" rel="noopener noreferrer" style="display: inline-flex; gap: 0.3rem;" alt="<?php echo esc_html__('Check OpenPorte on GitHub!', 'openporte'); ?>">
+          <span><?php echo esc_html__('Check OpenPorte on GitHub!', 'openporte'); ?></span>
         </a>
       </p>
     </div>

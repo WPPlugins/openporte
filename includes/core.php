@@ -475,7 +475,7 @@ class OpenPortePlugin
       "footer" => sprintf(
         /* translators: %1$s and %2$s are the opening and closing tags for a link (<a> tag) */
         __('Protected by %1$sALTCHA%2$s', 'openporte'),
-        '<a href="' . $ALTCHA_WEBSITE . '" target="_blank">',
+        '<a href="' . $ALTCHA_WEBSITE . '" target="_blank" rel="noopener noreferrer">',
         "</a>",
       ),
       "label" => __('I\'m not a robot', 'openporte'),
@@ -573,7 +573,11 @@ class OpenPortePlugin
     if (!is_string($payload) || $payload === '') {
       return null;
     }
-    $decoded = base64_decode($payload, true); // strict: reject non-base64 input
+    // base64_decode() here only parses the token's transport encoding (the
+    // token format is base64(JSON)); the result is never eval'd, included, or
+    // executed — it goes straight into json_decode() below. Strict mode
+    // rejects non-base64 input instead of silently mangling it.
+    $decoded = base64_decode($payload, true);
     if ($decoded === false) {
       return null;
     }
