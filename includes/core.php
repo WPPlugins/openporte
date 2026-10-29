@@ -17,6 +17,7 @@ class OpenPortePlugin
   public static $option_version = "openporte_version";
   public static $option_api = "openporte_api";
   public static $option_api_custom_url = "openporte_api_custom_url";
+  public static $option_selfhosted_transport = "openporte_selfhosted_transport";
   public static $option_secret = "openporte_secret";
   public static $option_complexity = "openporte_complexity";
   public static $option_expires = "openporte_expires";
@@ -46,6 +47,18 @@ class OpenPortePlugin
   public static $option_integration_wpdiscuz = "openporte_integration_wpdiscuz";
   public static $option_integration_wpforms = "openporte_integration_wpforms";
   public static $option_integration_enfold_theme = "openporte_integration_enfold_theme";
+
+  /**
+   * Option key of the "Keep settings when the plugin is deleted" toggle.
+   *
+   * Read by uninstall.php, which hardcodes the same string because this class
+   * is not loaded during uninstall — keep the two in sync (pinned by
+   * tests/phpunit/UninstallTest.php).
+   *
+   * @since 1.30.0
+   * @var string
+   */
+  public static $option_uninstall_keep_data = "openporte_uninstall_keep_data";
 
   /**
    * Extra pause, in milliseconds, added to verification when the Verification
@@ -120,14 +133,61 @@ class OpenPortePlugin
   public static $replay_ttl_fallback = 14400;
 
   /**
+   * Furthest ahead, in seconds, that a proof-of-work token may expire.
+   *
+   * A salt that does not end with the `&` delimiter lets a solved challenge
+   * be re-split without breaking its signature. That can only append digits
+   * to its `expires`, multiplying it at least tenfold: centuries ahead, or
+   * January 2038 where 32-bit PHP saturates the parsed value. Refusing
+   * anything past this horizon closes that gap for Custom-mode backends that
+   * still issue such salts, without refusing their genuine tokens.
+   *
+   * One day: well above any genuine challenge (the self-hosted maximum is
+   * 4 hours, backends issue minutes) and any clock skew, and below the 30-day
+   * cap on object-cache counter lifetimes, so every acceptable token's reuse
+   * counter outlives it on both replay stores. Never lower it below the
+   * self-hosted Expiration maximum.
+   *
+   * @since 1.30.0
+   * @var int
+   */
+  public static $expires_horizon = 86400;
+
+  /**
+   * Self-hosted challenge transports, in settings-page order.
+   *
+   * The single allowlist shared by the getter, the URL builder and the
+   * settings sanitizer, so no code path accepts a transport the others do
+   * not know.
+   *
+   * @since 1.30.0
+   * @var string[]
+   */
+  public static $selfhosted_transports = array('rest', 'ajax');
+
+  /**
+   * Admin-ajax action serving challenges to the widget.
+   *
+   * One source of truth for the two registered hook names and for the
+   * `action` value baked into the Ajax challenge URL: a divergence between
+   * the registered hook and the URL the widget fetches would break
+   * silently.
+   *
+   * @since 1.30.0
+   * @var string
+   */
+  public static $ajax_action = 'openporte_challenge';
+
+  /**
    * Per-request verification memo, keyed both on the submitted bytes and on
    * the verified signature.
    *
    * One submission must cost one use of its token even when a third-party
    * caller or future integration verifies it more than once in the same
-   * request, including through a re-encoded JSON envelope. No shipped
-   * integration currently does so: the WordPress and WooCommerce authentication
-   * callbacks are mutually exclusive through their nonce guards.
+   * request, including through a re-encoded JSON envelope. A core login does
+   * so since 1.30.0: the `wp_authenticate_user` gate checks the token before
+   * the password, then the `authenticate` backstop checks it again, and this
+   * memo answers the second check.
    *
    * Cleared on `init` by reset_request_state(), so persistent-worker SAPIs
    * (FrankenPHP, RoadRunner, Swoole) cannot leak it into the next request.
@@ -206,6 +266,55 @@ class OpenPortePlugin
     return trim(get_option(OpenPortePlugin::$option_api_custom_url));
   }
 
+  /**
+   * Normalize a self-hosted transport value from any source.
+   *
+   * The shared definition of a usable transport, used by
+   * get_selfhosted_transport() below and by the settings-page sanitizer, so
+   * the value the challenge URL is rendered from is always the value the
+   * settings page shows and saves.
+   *
+   * Strictly allowlist: an exact string match against
+   * $selfhosted_transports, and only that. Case or whitespace variants, the
+   * empty string, unknown strings, arrays, objects, booleans and null all
+   * refuse — a corrupted option row must fall back, and nothing here casts,
+   * because (string) on an array would fabricate "Array".
+   *
+   * @since 1.30.0
+   *
+   * @param mixed $value Candidate transport from an option row or a form.
+   * @return string|null A value from $selfhosted_transports, or null when
+   *                     $value is not a usable one.
+   */
+  public static function normalize_selfhosted_transport($value)
+  {
+    if (!is_string($value)) {
+      return null;
+    }
+    return in_array($value, OpenPortePlugin::$selfhosted_transports, true) ? $value : null;
+  }
+
+  /**
+   * Selected self-hosted transport, normalized.
+   *
+   * An absent or invalid stored value falls back to REST: it is the transport
+   * every release before this one served self-hosted challenges through, so
+   * an in-place update — which never seeds the option — keeps its working
+   * URL, and a corrupted row degrades to the historical behaviour instead of
+   * a fabricated one.
+   *
+   * @since 1.30.0
+   *
+   * @return string One of $selfhosted_transports.
+   */
+  public function get_selfhosted_transport()
+  {
+    $transport = OpenPortePlugin::normalize_selfhosted_transport(
+      get_option(OpenPortePlugin::$option_selfhosted_transport, null)
+    );
+    return $transport === null ? 'rest' : $transport;
+  }
+
   public function get_complexity()
   {
     return trim(get_option(OpenPortePlugin::$option_complexity));
@@ -222,33 +331,67 @@ class OpenPortePlugin
    * 0 means unlimited — the pre-1.29 stateless behaviour, kept as an escape
    * hatch for a site that genuinely needs it.
    *
-   * The openporte_replay_limit filter is passed the current hook name as its
-   * context, so a site can be stricter on login than on comments without
-   * touching any call site. Its return value is re-clamped: a filter returning
-   * nonsense must not be able to switch protection off by accident.
+   * The openporte_replay_limit filter keeps its 1.29 hook/context name as
+   * argument two. The optional form surface is argument three; the actual
+   * running hook is argument four. On the pre-password login gate the legacy
+   * context stays 'authenticate', so existing strict-login filters still run
+   * before the password check and the memo does not bypass their policy.
+   * An explicit $context from a direct caller is always preserved.
    *
-   * Called outside any hook, current_filter() returns false and the context is
-   * the empty string. Filters should read that as "no hook context", never as a
-   * hook name.
+   * Every shipped integration names its surface with the suffix of the
+   * setting that turned the check on (openporte_integration_<surface>):
+   * 'wordpress_login', 'woocommerce_login', 'wordpress_comments' (including
+   * wpDiscuz), 'contact_form_7', … WP-Members registration is 'wpmembers',
+   * although the WordPress registration setting turns it on. A caller that
+   * names no surface supplies an empty string in argument three.
+   *
+   * The option is spelled openporte_replaylimit and the filter
+   * openporte_replay_limit, without and with an underscore. The difference is
+   * deliberate and both names are public since 1.29.0: do not "fix" one to
+   * match the other, and grep for both when tracing the setting.
+   *
+   * The filter's return value is re-clamped: a filter returning nonsense must
+   * not be able to switch protection off by accident. Outside any hook the
+   * default context and actual hook are both empty strings.
    *
    * @since 1.29.0
+   * @since 1.30.0 Added the optional $surface parameter and additive filter
+   *               arguments for the surface and actual hook.
    *
-   * @param string $context Optional hook/context name; defaults to the filter
-   *                        currently running.
+   * @param mixed $context Optional legacy hook/context name; defaults to the
+   *                       current hook, or 'authenticate' at a named login gate.
+   * @param mixed $surface Optional form surface; non-string values are omitted.
    * @return int Maximum accepted uses per token; 0 for unlimited.
    */
-  public function get_replaylimit($context = '')
-  {
-    $stored = OpenPortePlugin::clamp_replaylimit(get_option(OpenPortePlugin::$option_replaylimit, null));
-    $limit = $stored === null ? OpenPortePlugin::$replaylimit_default : $stored;
-    if ($context === '') {
-      $context = (string) current_filter();
+  public function get_replaylimit( $context = '', $surface = '' ) {
+    $stored = OpenPortePlugin::clamp_replaylimit( get_option( OpenPortePlugin::$option_replaylimit, null ) );
+    $limit = null === $stored ? OpenPortePlugin::$replaylimit_default : $stored;
+    $hook = (string) current_filter();
+    $surface = is_string( $surface ) ? $surface : '';
+    if ( ! is_string( $context ) || '' === $context ) {
+      $context = $hook;
+      // The earlier gate must honor policies written for the 1.29 login hook;
+      // the memo answers the later authenticate check without filtering again.
+      if ( 'wp_authenticate_user' === $hook && in_array( $surface, array( 'wordpress_login', 'woocommerce_login' ), true ) ) {
+        $context = 'authenticate';
+      }
     }
+    /**
+     * Filter the maximum accepted uses of a solved token.
+     *
+     * @since 1.29.0
+     * @since 1.30.0 Added the $surface and $hook arguments.
+     *
+     * @param int    $limit   Configured maximum uses; 0 means unlimited.
+     * @param string $context Legacy hook/context name, preserved for existing callbacks.
+     * @param string $surface Form surface, or an empty string when unnamed.
+     * @param string $hook    Actual running hook, or an empty string outside hooks.
+     */
     $filtered = OpenPortePlugin::clamp_replaylimit(
-      apply_filters('openporte_replay_limit', $limit, $context)
+      apply_filters( 'openporte_replay_limit', $limit, $context, $surface, $hook )
     );
 
-    return $filtered === null ? $limit : $filtered;
+    return null === $filtered ? $limit : $filtered;
   }
 
   /**
@@ -446,18 +589,58 @@ class OpenPortePlugin
   }
 
 
+  /**
+   * Challenge URL the widget fetches from, in every API mode.
+   *
+   * Custom mode always uses the stored backend URL, whatever transport is
+   * selected — the transport setting chooses how *this site* serves
+   * challenges; it never rewrites an operator's own endpoint. Every other
+   * mode, including a legacy or unknown stored value, is self-hosted and
+   * follows the selected transport. Both transports stay registered
+   * regardless of the selection (see the endpoint wiring below), so a page
+   * already served on the other URL keeps working after a switch.
+   *
+   * @since 1.26.3
+   * @since 1.30.0 Self-hosted URLs now follow the selected transport.
+   *
+   * @return string The challenge URL for the current API mode and transport.
+   */
   public function get_challengeurl()
   {
     $api = $this->get_api();
-    if ($api === "custom") {
+    if ($api === 'custom') {
       $challenge_url = $this->get_api_custom_url();
     } else { /* default to selfhosted */
-      $challenge_url = get_rest_url(null, "/openporte/v1/challenge");
+      $challenge_url = $this->get_selfhosted_challenge_url();
     }
 
     $challenge_url = apply_filters('openporte_challenge_url', $challenge_url);
     // Deprecated alias kept for back-compat; remove in a future release.
     return apply_filters_deprecated('altcha_challenge_url', array($challenge_url), '1.27.0', 'openporte_challenge_url');
+  }
+
+  /**
+   * Self-hosted challenge URL for the selected transport.
+   *
+   * Unfiltered: get_challengeurl() applies the challenge URL filters on top.
+   *
+   * @since 1.30.0
+   *
+   * @return string The challenge URL for the selected transport.
+   */
+  public function get_selfhosted_challenge_url()
+  {
+    if ('ajax' === $this->get_selfhosted_transport()) {
+      // admin_url() rather than a hardcoded /wp-admin/: hosts that move the
+      // admin directory still answer the action where it lives.
+      return add_query_arg(
+        'action',
+        OpenPortePlugin::$ajax_action,
+        admin_url('admin-ajax.php')
+      );
+    }
+
+    return get_rest_url(null, '/openporte/v1/challenge');
   }
 
   public function get_translations($language = null)
@@ -605,7 +788,9 @@ class OpenPortePlugin
    * @param array<int,string> $strings Field names that must be strings.
    * @param array<int,string> $scalars Field names that need only be scalar
    *                                   (the salted `number`, which is
-   *                                   concatenated rather than compared).
+   *                                   concatenated rather than compared;
+   *                                   verify_solution() then narrows it to
+   *                                   digits, see is_solution_number()).
    * @return bool True when every named field is present and usable.
    */
   private static function has_payload_fields($data, array $strings, array $scalars = array())
@@ -622,6 +807,31 @@ class OpenPortePlugin
     }
 
     return true;
+  }
+
+  /**
+   * Whether a submitted solution number is a plain non-negative integer.
+   *
+   * The challenge digest covers the salt and the number concatenated, so the
+   * boundary between the two is not signed. The salt carries the signed
+   * expiry; only digits may sit on the number side of that boundary, or the
+   * same signed bytes could be read with a different salt. The widget always
+   * submits a JSON integer; a digit-only string is tolerated for clients that
+   * serialise it as text. Nothing is cast: floats, booleans, signs, spaces and
+   * any other characters are refused.
+   *
+   * @since 1.30.0
+   *
+   * @param mixed $number The decoded `number` field of a proof-of-work payload.
+   * @return bool True for a non-negative int or a non-empty digit-only string.
+   */
+  private static function is_solution_number($number)
+  {
+    if (is_int($number)) {
+      return $number >= 0;
+    }
+
+    return is_string($number) && $number !== '' && ctype_digit($number);
   }
 
   /**
@@ -742,37 +952,38 @@ class OpenPortePlugin
    * is bounded to N uses over its whole life rather than N uses per window.
    *
    * @since 1.29.0
+   * @since 1.30.0 Added the `$context` parameter.
    *
-   * @param object $data Decoded token payload, already verified.
+   * @param object $data    Decoded token payload, already verified.
+   * @param string $context Form surface the token was submitted on, or ''.
    * @return bool True when a use was still available, or protection is off.
    */
-  private function enforce_replay_limit($data)
-  {
-    $limit = $this->get_replaylimit();
-    if ($limit <= 0) {
+  private function enforce_replay_limit( $data, $context = '' ) {
+    $limit = $this->get_replaylimit( '', $context );
+    if ( $limit <= 0 ) {
       // Unlimited (legacy): pre-1.29 behaviour, and no state is written at all.
       return true;
     }
-    if (!isset($data->signature) || !is_string($data->signature) || $data->signature === '') {
+    if ( ! isset( $data->signature ) || ! is_string( $data->signature ) || '' === $data->signature ) {
       return true;
     }
     // 128 bits of a SHA-256 over the signature: collision-free in practice and
     // short enough to keep the option name well inside WordPress's limit.
-    $key = OpenPortePlugin::$replay_key_prefix . substr(hash('sha256', $data->signature), 0, 32);
-    $expires = $this->payload_expires($data);
+    $key = OpenPortePlugin::$replay_key_prefix . substr( hash( 'sha256', $data->signature ), 0, 32 );
+    $expires = $this->payload_expires( $data );
     // The floor can only make the counter outlive a nearly-expired token,
     // which is harmless — the crypto gate rejects such a token first. The
     // invariant that matters runs the other way: the counter must never expire
     // while the token it tracks is still acceptable.
     $ttl = $expires > 0
-      ? max($expires - time(), MINUTE_IN_SECONDS)
+      ? max( $expires - time(), MINUTE_IN_SECONDS )
       : OpenPortePlugin::$replay_ttl_fallback;
-    $accepted = $this->consume_replay_slot($key, $limit, $ttl);
-    if ($accepted === null) {
+    $accepted = $this->consume_replay_slot( $key, $limit, $ttl );
+    if ( null === $accepted ) {
       // Fail open, but observably: a store that cannot count must degrade to
       // pre-1.29 behaviour rather than lock legitimate visitors out.
       $this->record_replay_failopen();
-      do_action('openporte_replay_store_unavailable', $key, $limit, $ttl);
+      do_action( 'openporte_replay_store_unavailable', $key, $limit, $ttl );
 
       return true;
     }
@@ -976,12 +1187,16 @@ class OpenPortePlugin
    * @since 1.16.0
    * @since 1.29.0 Enforces the Replay limit setting and memoises the outcome
    *               for the rest of the request.
+   * @since 1.30.0 Added the `$context` parameter (the form surface), passed
+   *               as argument three to the openporte_replay_limit filter.
    *
    * @param string      $payload  The base64-encoded token from the widget.
    * @param string|null $hmac_key The HMAC key; falls back to the configured secret.
+   * @param string      $context  Form surface, e.g. 'wordpress_login'; see
+   *                              get_replaylimit(). Empty when unnamed.
    * @return bool True if the token is valid and still had a use left.
    */
-  public function verify($payload, $hmac_key = null)
+  public function verify($payload, $hmac_key = null, $context = '')
   {
     if ($hmac_key === null) {
       $hmac_key = $this->get_secret();
@@ -1014,7 +1229,7 @@ class OpenPortePlugin
     $this->in_verify = false;
 
     return $this->emit_verify_result(
-      $this->settle_verify_result($data, $payload_key, $result)
+      $this->settle_verify_result($data, $payload_key, $result, $context)
     );
   }
 
@@ -1028,22 +1243,27 @@ class OpenPortePlugin
    * verified signature, and that has to keep counting as a single use.
    * Enforcement runs last, and is the only step here that writes shared state.
    *
+   * A memo hit returns the first verification's outcome, whatever context the
+   * second call names: one submission is one use, decided once.
+   *
    * @since 1.29.0
+   * @since 1.30.0 Added the `$context` parameter.
    *
    * @param object $data        Decoded token payload; verify() has already
    *                            bailed out on a malformed one, so never null.
    * @param string $payload_key Memo key for the submitted bytes.
    * @param bool   $result      Outcome of the cryptographic dispatch.
+   * @param string $context     Form surface, passed on to the reuse counter.
    * @return bool The final outcome, memoised under both keys.
    */
-  private function settle_verify_result($data, $payload_key, $result)
+  private function settle_verify_result($data, $payload_key, $result, $context = '')
   {
     $signature_key = null;
     if ($result === true && isset($data->signature) && is_string($data->signature)) {
       $signature_key = 'signature:' . hash('sha256', $data->signature);
       $result = isset($this->verify_memo[$signature_key])
         ? $this->verify_memo[$signature_key]
-        : $this->enforce_replay_limit($data);
+        : $this->enforce_replay_limit($data, $context);
     }
     $this->verify_memo[$payload_key] = $result;
     if ($signature_key !== null) {
@@ -1130,6 +1350,9 @@ class OpenPortePlugin
    * @since 1.16.0
    * @since 1.29.0 Deprecated for direct use — call verify(), which adds the
    *               replay protection this primitive deliberately does not have.
+   * @since 1.30.0 Refuses a `number` that is not a plain non-negative integer,
+   *               so the signed expiry cannot be read out of the salt, and an
+   *               expiry more than $expires_horizon ahead.
    * @deprecated 1.29.0 Use verify() instead; removal is scheduled for 2.0.
    */
   public function verify_solution($payload, $hmac_key = null)
@@ -1148,13 +1371,19 @@ class OpenPortePlugin
         $data,
         array('algorithm', 'salt', 'challenge', 'signature'),
         array('number')
-      )) {
+      )
+      || !OpenPortePlugin::is_solution_number($data->number)) {
       return false;
     }
     // Read through payload_expires() so the crypto gate and the reuse
     // counter's lifetime come from the very same number.
     $expires = $this->payload_expires($data);
     if ($expires > 0 && $expires < time()) {
+      return false;
+    }
+    // An expiry this far ahead was not issued by any backend: it is what a
+    // re-split unterminated salt looks like (see $expires_horizon).
+    if ($expires > time() + OpenPortePlugin::$expires_horizon) {
       return false;
     }
     // The payload must use the configured algorithm (see get_algorithm(); in
@@ -1356,9 +1585,104 @@ add_action(
   }
 );
 
+/**
+ * Why the built-in endpoints issue no challenge in Custom API mode.
+ *
+ * In Custom mode the configured backend issues every challenge, signed with
+ * the same shared secret this site verifies with. A challenge from this site's
+ * own endpoints would verify just as well, letting a bot bypass whatever the
+ * backend enforces at issuance (its difficulty, rate limits, expiry policy,
+ * statistics). The endpoints stay registered, so the transport setting still
+ * only chooses a URL; the API mode decides whether they answer.
+ *
+ * @since 1.30.0
+ *
+ * @return array{code:string,message:string,status:int}|null The refusal in
+ *         Custom mode, or null when the endpoints should issue challenges.
+ */
+function openporte_challenge_unavailable()
+{
+  if (OpenPortePlugin::$instance->get_api() !== 'custom') {
+    return null;
+  }
+
+  return array(
+    'code' => 'openporte_challenge_unavailable',
+    'message' => __('This site does not issue challenges in Custom API mode.', 'openporte'),
+    'status' => 403,
+  );
+}
+
+/**
+ * REST endpoint serving a self-hosted challenge.
+ *
+ * @since 1.26.3
+ * @since 1.30.0 Refuses with a 403 error in Custom API mode.
+ *
+ * @return WP_REST_Response|WP_Error The challenge, or the Custom-mode refusal.
+ */
 function openporte_generate_challenge_endpoint()
 {
+  $unavailable = openporte_challenge_unavailable();
+  if ($unavailable !== null) {
+    return new WP_Error($unavailable['code'], $unavailable['message'], array('status' => $unavailable['status']));
+  }
   $resp = new WP_REST_Response(OpenPortePlugin::$instance->generate_challenge());
   $resp->set_headers(array('Cache-Control' => 'no-cache, no-store, max-age=0'));
   return $resp;
+}
+
+// The admin-ajax twin of the REST challenge endpoint (issue #100): a site
+// whose security tooling blocks anonymous REST access can serve the widget's
+// challenges from here instead. Both actions are registered unconditionally,
+// like the REST routes, because the transport setting only chooses the URL
+// the widget is rendered with — never which endpoint exists — and a page
+// cached on one URL must keep working after the setting changes to the other.
+// Only the API mode decides whether they answer: in Custom mode both refuse
+// (see openporte_challenge_unavailable()).
+add_action(
+  'wp_ajax_' . OpenPortePlugin::$ajax_action,
+  'openporte_generate_challenge_ajax_endpoint'
+);
+add_action(
+  'wp_ajax_nopriv_' . OpenPortePlugin::$ajax_action,
+  'openporte_generate_challenge_ajax_endpoint'
+);
+
+/**
+ * Admin-ajax endpoint serving a self-hosted challenge (issue #100).
+ *
+ * Public and stateless, exactly like the REST endpoint: no nonce, no
+ * capability check, no state written at issuance. The widget reaches it with
+ * a plain GET; the dispatcher also accepts POST for registered actions, and
+ * this callback answers either, so no method restriction is added here.
+ *
+ * The flat five-key challenge JSON is sent unwrapped — the widget parses
+ * that shape — and the response must never be served from a shared cache.
+ * In Custom API mode it refuses with a 403 instead, shaped like the REST
+ * endpoint's error (see openporte_challenge_unavailable()).
+ *
+ * @since 1.30.0
+ */
+function openporte_generate_challenge_ajax_endpoint()
+{
+  // Set explicitly for parity with the REST endpoint across the whole
+  // supported floor: admin-ajax.php already calls nocache_headers(), but
+  // cores before 6.8 do not include no-store for anonymous visitors.
+  // header() replaces that earlier Cache-Control line rather than adding a
+  // second one, so the response carries exactly the REST endpoint's policy.
+  header('Cache-Control: no-cache, no-store, max-age=0');
+  $unavailable = openporte_challenge_unavailable();
+  if ($unavailable !== null) {
+    // The shape of a REST WP_Error response, so a client reads both alike.
+    wp_send_json(
+      array(
+        'code' => $unavailable['code'],
+        'message' => $unavailable['message'],
+        'data' => array('status' => $unavailable['status']),
+      ),
+      $unavailable['status']
+    );
+  }
+  wp_send_json(OpenPortePlugin::$instance->generate_challenge());
 }

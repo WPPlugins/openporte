@@ -2,7 +2,14 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-
+/**
+ * Render the OpenPorte settings page (Settings > OpenPorte Anti-spam).
+ *
+ * @since 1.26.3
+ * @since 1.30.0 Notices are placed through the `wp-header-end` marker instead
+ *               of a second settings_errors() call, which showed every
+ *               settings message twice.
+ */
 function openporte_options_page_html()
 {
   wp_enqueue_script(
@@ -48,11 +55,16 @@ function openporte_options_page_html()
 
   <div class="wrap">
 
-    <hr>
+    <?php
+    // No settings_errors() here: core already prints settings messages on
+    // every page under the Settings menu (wp-admin/options-head.php), so a
+    // second call repeated each one. `wp-header-end` tells core's admin script
+    // to place those messages, and every other admin notice, right here.
+    ?>
+    <hr class="wp-header-end">
 
     <form action="options.php" method="post">
       <?php
-      settings_errors();
       settings_fields('openporte_options');
       do_settings_sections('openporte_admin');
       submit_button();
@@ -111,7 +123,7 @@ function openporte_general_section_callback()
     <p><?php
       echo sprintf(
         /* translators: the placeholders are opening and closing tags for bold */
-        esc_html__('%1$sSelf-hosted%2$s generates challenges via the WordPress REST API.', 'openporte'),
+        esc_html__('%1$sSelf-hosted%2$s generates challenges on this site.', 'openporte'),
         '<strong>',
         '</strong>'
       );
@@ -169,6 +181,35 @@ function openporte_integrations_section_callback()
 }
 
 /**
+ * Intro of the Data section, with a warning about what deleting the plugin
+ * removes.
+ *
+ * The warning is always shown, whatever the toggle state: the toggle can be
+ * switched off again before the plugin is deleted, and a static message needs
+ * no script. The `inline` class keeps WordPress core from moving the notice to
+ * the top of the page, away from the toggle it is about.
+ *
+ * @since 1.30.0
+ */
+function openporte_data_section_callback()
+{
+  ?>
+
+    <p><?php echo esc_html__('Choose what happens to the OpenPorte settings when the plugin is deleted.', 'openporte'); ?></p>
+    <div class="notice notice-warning inline">
+      <p><?php echo sprintf(
+          /* translators: %1$s and %2$s are opening and closing tags for bold */
+          esc_html__('%1$sWarning:%2$s while "Keep settings" is off, deleting the plugin permanently removes all OpenPorte settings, including the shared secret. This cannot be undone. If you plan to reinstall OpenPorte, switch it on and save before deleting the plugin.', 'openporte'),
+          '<strong>',
+          '</strong>'
+        );
+      ?></p>
+    </div>
+
+  <?php
+}
+
+/**
  * Renderer for text and URL input settings fields.
  * Supports the `custom` arg to add a `data-custom-api` attribute for JS-based
  * mode switching (see public/admin.js).
@@ -221,75 +262,293 @@ function openporte_settings_text_callback(array $args)
 }
 
 /**
- * Renderer for password input settings fields. Includes an optional Show/Hide
- * toggle button controlled by the `display_toggle` arg, plus optional Copy and
- * Regenerate action buttons controlled by `display_copy` / `display_regenerate`
- * (see public/admin.js for their behaviour). The action buttons are keyed on
- * class + data-target only — never DOM position — so the planned move from
- * buttons to in-field icons (#70) is a markup/CSS change with no JS impact.
+ * Renders a trusted, bundled WordPress SVG icon from a fixed allowlist.
+ *
+ * @since 1.30.0
+ *
+ * @param string $icon Icon name.
+ * @return void
+ */
+function openporte_admin_password_icon( $icon ) {
+  $icons = array( 'seen', 'unseen', 'copy', 'update', 'check' );
+  if ( ! in_array( $icon, $icons, true ) ) {
+    return;
+  }
+
+  // Emit only reviewed plugin assets as data; XML declarations must not run as PHP.
+  // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- Read-only, allowlisted plugin assets need no filesystem transport or credentials.
+  readfile( __DIR__ . '/../public/icons/wordpress/' . $icon . '.svg' );
+}
+
+/**
+ * Renders a password or secret setting with optional in-field SVG action buttons.
+ *
+ * Behaviour stays keyed on class and data-target. public/admin.js updates the
+ * icon visibility, accessible labels, and copy status without replacing buttons.
+ * Each part of the markup has its own renderer below, so this stays a sequence.
  *
  * @since 1.28.0
- * @since 1.29.0 Added the `display_copy` and `display_regenerate` args.
+ * @since 1.29.0 Added the display_copy and display_regenerate args.
+ * @since 1.30.0 Added in-field SVG controls, accessible copy feedback, and the
+ *               kind arg.
+ *
+ * @param array $args {
+ *     Settings field arguments.
+ *
+ *     @type string $name               Option name; also the input id. Required.
+ *     @type string $kind               'password' (default) or 'secret'. Selects
+ *                                      the action labels only.
+ *     @type string $hint               Optional hint HTML, filtered by wp_kses().
+ *     @type string $placeholder        Optional placeholder text.
+ *     @type bool   $disabled           Whether the input and its actions are disabled.
+ *     @type bool   $display_toggle     Whether to show the Show/Hide action.
+ *     @type bool   $display_copy       Whether to show the Copy action.
+ *     @type bool   $display_regenerate Whether to show the Regenerate action.
+ *     @type string $description        Optional label displayed above the input.
+ *     @type string $tooltip            Optional title attribute of the input.
+ * }
+ * @return void
  */
-function openporte_settings_password_callback(array $args)
-{
-  $name = $args['name'];
-  $hint = isset($args['hint']) ? $args['hint'] : null;
-  $placeholder = isset($args['placeholder']) ? $args['placeholder'] : null;
-  $disabled = isset($args['disabled']) ? $args['disabled'] : false;
-  $display_toggle = isset($args['display_toggle']) ? $args['display_toggle'] : false;
-  $display_copy = isset($args['display_copy']) ? $args['display_copy'] : false;
-  $display_regenerate = isset($args['display_regenerate']) ? $args['display_regenerate'] : false;
-  $description = isset($args['description']) ? $args['description'] : null;
-  $tooltip = isset($args['tooltip']) ? $args['tooltip'] : '';
-  $class = 'openporte-large-text';
-  $autocomplete = 'new-password';
-  $setting = get_option($name);
-  $value = isset($setting) ? esc_attr($setting) : '';
-?>
-  <?php if ($description) { ?>
-    <div><label class="description" for="<?php echo esc_attr($name); ?>">
-      <?php echo esc_html($description); ?>
-    </label></div>
-  <?php } ?>
-  <input autocomplete="<?php echo esc_attr($autocomplete); ?>"
-    type="password"
-    name="<?php echo esc_attr($name); ?>"
-    id="<?php echo esc_attr($name); ?>"
-    class="<?php echo esc_attr($class); ?>"
-    title="<?php echo esc_attr($tooltip); ?>"
-    <?php echo is_null($placeholder) ? '' : ' placeholder="' . esc_attr($placeholder) . '"'; ?>
-    value="<?php echo esc_attr($value); ?>"
-    <?php echo $disabled === true ? ' disabled' : ''; ?>>
-  <?php if ($display_toggle === true): ?>
-    <button type="button" class="button button-secondary openporte-toggle-password"
-      data-target="<?php echo esc_attr($name); ?>"
-      data-label-show="<?php echo esc_attr__('Show', 'openporte'); ?>"
-      data-label-hide="<?php echo esc_attr__('Hide', 'openporte'); ?>">
-      <?php echo esc_html__('Show', 'openporte'); ?>
-    </button>
-  <?php endif; ?>
-  <?php if ($display_copy === true): ?>
-    <button type="button" class="button button-secondary openporte-copy-password"
-      data-target="<?php echo esc_attr($name); ?>"
-      data-label-copy="<?php echo esc_attr__('Copy', 'openporte'); ?>"
-      data-label-copied="<?php echo esc_attr__('Copied!', 'openporte'); ?>"
-      data-label-failed="<?php echo esc_attr__('Copy failed', 'openporte'); ?>">
-      <?php echo esc_html__('Copy', 'openporte'); ?>
-    </button>
-  <?php endif; ?>
-  <?php if ($display_regenerate === true): ?>
-    <button type="button" class="button button-secondary openporte-regenerate-secret"
-      data-target="<?php echo esc_attr($name); ?>">
-      <?php echo esc_html__('Regenerate', 'openporte'); ?>
-    </button>
-  <?php endif; ?>
-  <?php if ($hint) { ?>
-    <div class="openporte-hint">
-      <?php echo wp_kses($hint, OpenPortePlugin::$hint_allowed_tags); ?>
+function openporte_settings_password_callback( array $args ) {
+  $field = openporte_admin_password_args( $args );
+  openporte_admin_password_description( $field );
+  ?>
+  <div class="openporte-password-field" style="--openporte-password-actions: <?php echo (int) $field['action_count']; ?>;">
+    <?php openporte_admin_password_input( $field ); ?>
+    <div class="openporte-password-actions">
+      <?php openporte_admin_password_toggle_button( $field ); ?>
+      <?php openporte_admin_password_copy_button( $field ); ?>
+      <?php openporte_admin_password_regenerate_button( $field ); ?>
     </div>
-  <?php } ?>
-<?php
+  </div>
+  <?php
+  openporte_admin_password_status( $field );
+  openporte_admin_password_hint( $field );
+}
+
+/**
+ * Normalises the password renderer arguments and resolves their labels.
+ *
+ * @since 1.30.0
+ *
+ * @param array $args Settings field arguments, see openporte_settings_password_callback().
+ * @return array Arguments with defaults applied, plus `labels` and `action_count`.
+ */
+function openporte_admin_password_args( array $args ) {
+  $field = $args + array(
+    'kind'               => 'password',
+    'hint'               => null,
+    'placeholder'        => null,
+    'disabled'           => false,
+    'display_toggle'     => false,
+    'display_copy'       => false,
+    'display_regenerate' => false,
+    'description'        => null,
+    'tooltip'            => '',
+  );
+
+  // Only a literal true enables an action; truthy values such as '0' must not.
+  $field['display_toggle']     = true === $field['display_toggle'];
+  $field['display_copy']       = true === $field['display_copy'];
+  $field['display_regenerate'] = true === $field['display_regenerate'];
+  $field['action_count']       = (int) $field['display_toggle'] + (int) $field['display_copy'] + (int) $field['display_regenerate'];
+  $field['labels']             = openporte_admin_password_labels( $field['kind'] );
+
+  return $field;
+}
+
+/**
+ * Returns the translated action labels for a password-type setting.
+ *
+ * The icon-only buttons need a name that says what they act on, so a secret
+ * and a password get distinct wording rather than a bare "Show" or "Copy".
+ *
+ * @since 1.30.0
+ *
+ * @param string $kind 'secret' for the shared secret; anything else is a password.
+ * @return array Labels keyed by show, hide, copy, copied, failed, regenerate.
+ */
+function openporte_admin_password_labels( $kind ) {
+  $labels = array(
+    'copied' => __( 'Copied!', 'openporte' ),
+    'failed' => __( 'Copy failed', 'openporte' ),
+  );
+
+  if ( 'secret' === $kind ) {
+    return $labels + array(
+      'show'       => __( 'Show shared secret', 'openporte' ),
+      'hide'       => __( 'Hide shared secret', 'openporte' ),
+      'copy'       => __( 'Copy shared secret', 'openporte' ),
+      'regenerate' => __( 'Generate new shared secret', 'openporte' ),
+    );
+  }
+
+  // Default wording, also the fallback for an unknown kind.
+  return $labels + array(
+    'show'       => __( 'Show password', 'openporte' ),
+    'hide'       => __( 'Hide password', 'openporte' ),
+    'copy'       => __( 'Copy password', 'openporte' ),
+    'regenerate' => __( 'Generate new password', 'openporte' ),
+  );
+}
+
+/**
+ * Renders the optional label above a password setting.
+ *
+ * @since 1.30.0
+ *
+ * @param array $field Normalised arguments from openporte_admin_password_args().
+ * @return void
+ */
+function openporte_admin_password_description( array $field ) {
+  if ( ! $field['description'] ) {
+    return;
+  }
+  ?>
+  <div><label class="description" for="<?php echo esc_attr( $field['name'] ); ?>">
+    <?php echo esc_html( $field['description'] ); ?>
+  </label></div>
+  <?php
+}
+
+/**
+ * Renders the password input itself.
+ *
+ * @since 1.30.0
+ *
+ * @param array $field Normalised arguments from openporte_admin_password_args().
+ * @return void
+ */
+function openporte_admin_password_input( array $field ) {
+  $name = $field['name'];
+  ?>
+  <input autocomplete="new-password" type="password"
+    name="<?php echo esc_attr( $name ); ?>" id="<?php echo esc_attr( $name ); ?>"
+    class="openporte-large-text" title="<?php echo esc_attr( $field['tooltip'] ); ?>"
+    <?php if ( null !== $field['placeholder'] ) { ?>placeholder="<?php echo esc_attr( $field['placeholder'] ); ?>"<?php } ?>
+    <?php if ( $field['hint'] ) { ?>aria-describedby="<?php echo esc_attr( $name . '-hint' ); ?>"<?php } ?>
+    value="<?php echo esc_attr( get_option( $name, '' ) ); ?>" <?php disabled( $field['disabled'], true ); ?>>
+  <?php
+}
+
+/**
+ * Renders the optional Show/Hide action of a password setting.
+ *
+ * @since 1.30.0
+ *
+ * @param array $field Normalised arguments from openporte_admin_password_args().
+ * @return void
+ */
+function openporte_admin_password_toggle_button( array $field ) {
+  if ( ! $field['display_toggle'] ) {
+    return;
+  }
+  $labels = $field['labels'];
+  ?>
+  <button type="button" class="openporte-password-action openporte-toggle-password"
+    data-target="<?php echo esc_attr( $field['name'] ); ?>"
+    data-label-show="<?php echo esc_attr( $labels['show'] ); ?>"
+    data-label-hide="<?php echo esc_attr( $labels['hide'] ); ?>"
+    aria-label="<?php echo esc_attr( $labels['show'] ); ?>"
+    title="<?php echo esc_attr( $labels['show'] ); ?>"
+    <?php disabled( $field['disabled'], true ); ?>>
+    <span data-icon="seen"><?php openporte_admin_password_icon( 'seen' ); ?></span>
+    <span data-icon="unseen" hidden><?php openporte_admin_password_icon( 'unseen' ); ?></span>
+  </button>
+  <?php
+}
+
+/**
+ * Renders the optional Copy action of a password setting.
+ *
+ * @since 1.30.0
+ *
+ * @param array $field Normalised arguments from openporte_admin_password_args().
+ * @return void
+ */
+function openporte_admin_password_copy_button( array $field ) {
+  if ( ! $field['display_copy'] ) {
+    return;
+  }
+  $labels = $field['labels'];
+  ?>
+  <button type="button" class="openporte-password-action openporte-copy-password"
+    data-target="<?php echo esc_attr( $field['name'] ); ?>"
+    data-label-copy="<?php echo esc_attr( $labels['copy'] ); ?>"
+    data-label-copied="<?php echo esc_attr( $labels['copied'] ); ?>"
+    data-label-failed="<?php echo esc_attr( $labels['failed'] ); ?>"
+    data-status="<?php echo esc_attr( $field['name'] . '-status' ); ?>"
+    aria-label="<?php echo esc_attr( $labels['copy'] ); ?>"
+    title="<?php echo esc_attr( $labels['copy'] ); ?>"
+    <?php disabled( $field['disabled'], true ); ?>>
+    <span data-icon="copy"><?php openporte_admin_password_icon( 'copy' ); ?></span>
+    <span data-icon="check" hidden><?php openporte_admin_password_icon( 'check' ); ?></span>
+  </button>
+  <?php
+}
+
+/**
+ * Renders the optional Regenerate action of a password setting.
+ *
+ * @since 1.30.0
+ *
+ * @param array $field Normalised arguments from openporte_admin_password_args().
+ * @return void
+ */
+function openporte_admin_password_regenerate_button( array $field ) {
+  if ( ! $field['display_regenerate'] ) {
+    return;
+  }
+  ?>
+  <button type="button" class="openporte-password-action openporte-regenerate-secret"
+    data-target="<?php echo esc_attr( $field['name'] ); ?>"
+    aria-label="<?php echo esc_attr( $field['labels']['regenerate'] ); ?>"
+    title="<?php echo esc_attr( $field['labels']['regenerate'] ); ?>"
+    <?php disabled( $field['disabled'], true ); ?>>
+    <?php openporte_admin_password_icon( 'update' ); ?>
+  </button>
+  <?php
+}
+
+/**
+ * Renders the live region announcing Copy results.
+ *
+ * Only rendered with the Copy action: it is the region its data-status names.
+ *
+ * @since 1.30.0
+ *
+ * @param array $field Normalised arguments from openporte_admin_password_args().
+ * @return void
+ */
+function openporte_admin_password_status( array $field ) {
+  if ( ! $field['display_copy'] ) {
+    return;
+  }
+  ?>
+  <div id="<?php echo esc_attr( $field['name'] . '-status' ); ?>" class="openporte-password-status"
+    role="status" aria-live="polite" aria-atomic="true"></div>
+  <?php
+}
+
+/**
+ * Renders the optional hint below a password setting.
+ *
+ * Its id is the one the input references through aria-describedby.
+ *
+ * @since 1.30.0
+ *
+ * @param array $field Normalised arguments from openporte_admin_password_args().
+ * @return void
+ */
+function openporte_admin_password_hint( array $field ) {
+  if ( ! $field['hint'] ) {
+    return;
+  }
+  ?>
+  <div id="<?php echo esc_attr( $field['name'] . '-hint' ); ?>" class="openporte-hint">
+    <?php echo wp_kses( $field['hint'], OpenPortePlugin::$hint_allowed_tags ); ?>
+  </div>
+  <?php
 }
 
 /**
@@ -461,8 +720,14 @@ function openporte_settings_field_callback(array $args)
  * rather than patching the attribute on in JS keeps the no-JS fallback resting
  * on the served markup alone.
  *
+ * Supports the `value` arg: when set, it is used instead of the stored option,
+ * for a field whose reader normalizes the option before rendering (see
+ * openporte_render_preset_select(), which has the same shape). When absent the
+ * behaviour is unchanged and the raw stored option is used.
+ *
  * @since 1.27.0
  * @since 1.29.0 Added the `disabled_note` and `selfhosted_only` args.
+ * @since 1.30.0 Added the `value` arg.
  */
 function openporte_settings_select_callback(array $args)
 {
@@ -475,7 +740,11 @@ function openporte_settings_select_callback(array $args)
   $tooltip = isset($args['tooltip']) ? $args['tooltip'] : '';
   $options = isset($args['options']) ? $args['options'] : array();
   $setting = get_option($name);
-  $value = isset($setting) ? esc_attr($setting) : '';
+  // The `value` arg lets a field pass its reader's normalized value instead of
+  // the raw stored option; when absent the behaviour is unchanged.
+  $value = isset($args['value'])
+    ? esc_attr($args['value'])
+    : (isset($setting) ? esc_attr($setting) : '');
   // Inverse of the data-custom-api attribute used by the Challenge URL field:
   // this control is one Custom mode takes away, not one it needs.
   $mode_attr = $selfhosted_only ? ' data-selfhosted-api' : '';

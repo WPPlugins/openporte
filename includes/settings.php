@@ -44,6 +44,8 @@ function openporte_sanitize_challenge_url( $value ) {
  *               disabled and therefore omitted in Custom mode, after which
  *               WordPress passes null to the sanitizer), and warns about the
  *               0 / below-60 values under review.
+ * @since 1.30.0 Also preserves the stored value when 'custom' arrives without
+ *               its companion input, instead of saving 0.
  */
 function openporte_sanitize_expires( $value ) {
   if ( null === $value ) {
@@ -55,8 +57,14 @@ function openporte_sanitize_expires( $value ) {
     // openporte_sanitize_challenge_url().
     return (int) get_option( OpenPortePlugin::$option_expires, '300' );
   }
-  if ( 'custom' === $value && isset( $_POST['openporte_expires_custom'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- wp-admin/options.php verifies the settings nonce before sanitize callbacks run; absint() below is the sanitizer.
-    $value = wp_unslash( $_POST['openporte_expires_custom'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+  if ( 'custom' === $value ) {
+    if ( ! isset( $_POST['openporte_expires_custom'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- wp-admin/options.php verifies the settings nonce before sanitize callbacks run.
+      // 'custom' without its companion input (a hand-crafted options.php
+      // POST) carries no value at all; absint( 'custom' ) = 0 would turn
+      // that into "never expires".
+      return (int) get_option( OpenPortePlugin::$option_expires, '300' );
+    }
+    $value = wp_unslash( $_POST['openporte_expires_custom'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- absint() below is the sanitizer.
   }
   $expires = min( absint( $value ), 14400 );
   openporte_warn_expires( $expires );
@@ -133,13 +141,20 @@ function openporte_warn_expires( $expires ) {
  * become 0 (which the admin can see is wrong), never 5.
  *
  * @since 1.29.0
+ * @since 1.30.0 Preserves the stored value when 'custom' arrives without its
+ *               companion input, instead of saving 0.
  */
 function openporte_sanitize_replaylimit( $value ) {
   if ( null === $value ) {
     return (int) get_option( OpenPortePlugin::$option_replaylimit, OpenPortePlugin::$replaylimit_default );
   }
-  if ( 'custom' === $value && isset( $_POST['openporte_replaylimit_custom'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- wp-admin/options.php verifies the settings nonce before sanitize callbacks run; intval() below is the sanitizer.
-    $value = wp_unslash( $_POST['openporte_replaylimit_custom'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+  if ( 'custom' === $value ) {
+    if ( ! isset( $_POST['openporte_replaylimit_custom'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- wp-admin/options.php verifies the settings nonce before sanitize callbacks run.
+      // Same as Expiration: intval( 'custom' ) = 0 would silently switch
+      // replay protection off.
+      return (int) get_option( OpenPortePlugin::$option_replaylimit, OpenPortePlugin::$replaylimit_default );
+    }
+    $value = wp_unslash( $_POST['openporte_replaylimit_custom'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- intval() below is the sanitizer.
   }
   return min( max( 0, intval( $value ) ), 100 );
 }
@@ -168,13 +183,49 @@ function openporte_sanitize_algorithm( $value ) {
  * value.
  *
  * @since 1.29.0
+ * @since 1.30.0 The null guard tolerates a non-scalar stored value.
  */
 function openporte_sanitize_complexity( $value ) {
   if ( null === $value ) {
-    return (string) get_option( OpenPortePlugin::$option_complexity, '' );
+    $stored = get_option( OpenPortePlugin::$option_complexity, '' );
+    // (string) on an array raises "Array to string conversion" on PHP 8. Only
+    // a tampered database row can hold one — this sanitizer is the option's
+    // only writer — but a settings save must not warn because of it.
+    return is_scalar( $stored ) ? (string) $stored : '';
   }
   $value = sanitize_text_field( (string) $value );
   return array_key_exists( $value, OpenPortePlugin::get_complexity_matrix() ) ? $value : 'low';
+}
+
+/**
+ * Sanitize the Self-hosted transport setting.
+ *
+ * The field is disabled in Custom API mode (the backend owns challenge
+ * issuance), so the browser omits it. wp-admin/options.php still updates every
+ * registered setting, causing null to reach this callback through
+ * sanitize_option(). Without a guard the sanitizer would run the allowlist on
+ * null and fall back to REST, silently wiping a stored Ajax choice on every
+ * Custom-mode save. Same null-safe pattern as openporte_sanitize_complexity():
+ * keep the normalized stored value.
+ *
+ * A non-null submission is checked against the shared allowlist via
+ * OpenPortePlugin::normalize_selfhosted_transport(); anything off it falls back
+ * to REST. No sanitize_text_field() and no (string) cast: an array would
+ * fabricate "Array" and a boolean would become "1", neither of which is a
+ * transport.
+ *
+ * @since 1.30.0
+ */
+function openporte_sanitize_selfhosted_transport( $value ) {
+  if ( null === $value ) {
+    // The browser omits this disabled Custom-mode field, but wp-admin/options.php
+    // still calls update_option() for every registered setting. That null value
+    // reaches this callback through sanitize_option(); without the guard it would
+    // fall back to REST and wipe a stored Ajax choice on every Custom-mode save.
+    return OpenPortePlugin::$instance->get_selfhosted_transport();
+  }
+  $transport = OpenPortePlugin::normalize_selfhosted_transport( $value );
+  return null === $transport ? 'rest' : $transport;
 }
 
 if (is_admin()) {
@@ -186,6 +237,14 @@ if (is_admin()) {
       'openporte_options',
       OpenPortePlugin::$option_api,
       array( 'sanitize_callback' => 'sanitize_text_field' )
+    );
+
+    // No 'default' key: a registration default could mask a genuinely absent
+    // row and undermine the read-time REST fallback that preserves upgrades.
+    register_setting(
+      'openporte_options',
+      OpenPortePlugin::$option_selfhosted_transport,
+      array( 'sanitize_callback' => 'openporte_sanitize_selfhosted_transport' )
     );
 
     register_setting(
@@ -276,7 +335,7 @@ if (is_admin()) {
       'openporte_general_settings_section',
       array(
         "name" => OpenPortePlugin::$option_api,
-        "hint" => __('Select the API Mode. Use Self-hosted for the built-in WordPress REST API, or Custom to point to your own ALTCHA-compatible backend.', 'openporte'),
+        "hint" => __('Select the API Mode. Use Self-hosted to generate challenges on this site, or Custom to point to your own ALTCHA-compatible backend.', 'openporte'),
         "options" => array(
           "selfhosted" => __('Self-hosted', 'openporte'),
           "custom" => __('Custom', 'openporte'),
@@ -285,6 +344,55 @@ if (is_admin()) {
     );
 
     $custom_api_mode_active = (get_option(OpenPortePlugin::$option_api, 'selfhosted') === 'custom');
+
+    // The choices are built from the shared allowlist so a transport added to
+    // OpenPortePlugin::$selfhosted_transports can never be missing from the
+    // field; labels are keyed on the value, and an unknown one falls back to
+    // its raw key (mirrors the Complexity options above). Neither label says
+    // "default": a future release may change the fresh-install seed, which
+    // would make a "default" label wrong.
+    $openporte_transport_labels = array(
+      'rest' => __('REST API', 'openporte'),
+      'ajax' => __('Ajax (admin-ajax.php)', 'openporte'),
+    );
+    $openporte_transport_options = array();
+    foreach (OpenPortePlugin::$selfhosted_transports as $openporte_transport) {
+      $openporte_transport_options[$openporte_transport] = isset($openporte_transport_labels[$openporte_transport])
+        ? $openporte_transport_labels[$openporte_transport]
+        : $openporte_transport;
+    }
+
+    add_settings_field(
+      'openporte_settings_selfhosted_transport_field',
+      '<label for="' . OpenPortePlugin::$option_selfhosted_transport . '">' . __('Self-hosted transport', 'openporte') . '</label>',
+      'openporte_settings_select_callback',
+      'openporte_admin',
+      'openporte_general_settings_section',
+      array(
+        "name" => OpenPortePlugin::$option_selfhosted_transport,
+        // The setting is inert in Custom mode: the backend owns challenge
+        // issuance. Showing an editable control there would promise something
+        // the plugin cannot deliver.
+        'disabled' => $custom_api_mode_active,
+        'selfhosted_only' => true,
+        'disabled_note' => __('Only used in Self-hosted API Mode.', 'openporte'),
+        // No automatic reachability check (issue #100): a probe from the
+        // server cannot see firewall, CDN or browser-side rules, so the admin
+        // checks by hand, guided by the README section linked here. Keep the
+        // anchor in sync with the "Self-hosted transport" heading in README.md.
+        "hint" => sprintf(
+          /* translators: %1$s and %2$s are the opening and closing tags of a link to the OpenPorte documentation. */
+          __('Choose how this site serves challenges to visitors. REST API is the default; use Ajax if a security plugin blocks the REST API for logged-out visitors. After changing it, test a protected form in a private window.<br/>%1$sHow to choose and check the transport%2$s', 'openporte'),
+          '<a href="https://github.com/openporte/openporte#self-hosted-transport" target="_blank" rel="noopener noreferrer">',
+          '</a>'
+        ),
+        // The effective (normalized) value, not the raw option: an absent or
+        // corrupt row must render as what get_selfhosted_transport() actually
+        // enforces, never leaving the browser to select the first item.
+        "value" => OpenPortePlugin::$instance->get_selfhosted_transport(),
+        "options" => $openporte_transport_options,
+      )
+    );
 
     add_settings_field(
       'openporte_settings_challenge_url_field',
@@ -311,12 +419,14 @@ if (is_admin()) {
       'openporte_general_settings_section',
       array(
         "name" => OpenPortePlugin::$option_secret,
+        // Selects the "shared secret" wording of the in-field action labels.
+        "kind" => "secret",
         "tooltip" => __('A secret key used to sign and verify challenges.', 'openporte'),
         // Two concatenated strings so the long-standing first sentence keeps
         // its existing translations; only the actions text is new.
         "hint" => __('OpenPorte generates a random secret automatically. Change it only if another application needs to use the same secret.<br/>In Custom API Mode, this value <strong>must exactly match</strong> the shared secret (sometimes called the HMAC secret) configured in your backend.', 'openporte')
           . '<br/>'
-          . __('Copy places the current secret on the clipboard. Regenerate fills in a fresh random secret; it only takes effect when you save changes, and challenges already issued with the old secret then stop verifying. In Custom API Mode, saving a new secret also breaks verification of new submissions until you update the secret on your backend to match.', 'openporte'),
+          . __('The "Copy shared secret" icon button copies the current secret to the clipboard. The "Generate new shared secret" icon button fills in a fresh random secret; it only takes effect when you save changes, and challenges already issued with the old secret then stop verifying. In Custom API Mode, saving a new secret also breaks verification of new submissions until you update the secret on your backend to match.', 'openporte'),
         "display_toggle" => true,
         "display_copy" => true,
         "display_regenerate" => true
@@ -688,5 +798,36 @@ if (is_admin()) {
 
     do_action('openporte_settings_integrations');
     do_action_deprecated('altcha_settings_integrations', array(), '1.27.0', 'openporte_settings_integrations');
+
+    /*
+     * ================ Section - Data ================
+     * Registered after the integrations hooks above, so fields that third-party
+     * code adds through them still land in the Integrations section.
+    */
+    register_setting(
+      'openporte_options',
+      OpenPortePlugin::$option_uninstall_keep_data,
+      array( 'type' => 'integer', 'sanitize_callback' => 'absint', 'default' => 0 )
+    );
+
+    add_settings_section(
+      'openporte_data_settings_section',
+      __('Data', 'openporte'),
+      'openporte_data_section_callback',
+      'openporte_admin'
+    );
+
+    add_settings_field(
+      'openporte_settings_uninstall_keep_data_field',
+      __('Plugin deletion', 'openporte'),
+      'openporte_settings_checkbox_callback',
+      'openporte_admin',
+      'openporte_data_settings_section',
+      array(
+        "name" => OpenPortePlugin::$option_uninstall_keep_data,
+        "toggle_label" => __('Keep settings when the plugin is deleted.', 'openporte'),
+        "hint" => __('When on, deleting OpenPorte leaves its settings, including the shared secret, in the database, and a later reinstall picks them up again. Temporary data (replay counters, cached checks) is always removed. Deactivating the plugin never removes anything.', 'openporte'),
+      )
+    );
   }
 }

@@ -1,6 +1,6 @@
 === OpenPorte Spam Protection ===
-Tags: captcha, spam, anti-spam, anti-bot, altcha
-Stable tag: 1.29.1
+Tags: captcha, security, anti-spam, gdpr, protect
+Stable tag: 1.30.0
 Requires at least: 5.6
 Requires PHP: 8.0
 Tested up to: 7.1
@@ -71,6 +71,12 @@ what they map to.
 
 == Upgrade Notice ==
 
+= 1.30.0 =
+Security release: fixes to challenge expiry, login protection and several
+integrations; please update. Also adds a Self-hosted transport setting
+(REST API or admin-ajax.php) for sites whose security plugin blocks the REST
+API. Existing sites keep the REST API.
+
 = 1.29.0 =
 Solved challenges can no longer be replayed without limit. The new "Replay
 limit" setting (default 5) bounds how often one is accepted; no action needed,
@@ -108,6 +114,16 @@ install and activate OpenPorte — it finds and imports the v1 settings, even
 when the v1 plugin itself has long been deleted. Settings made in v2/v3 are
 not read.
 
+= Self-hosted transport (1.30.0) and downgrading =
+
+Upgrading to 1.30.0 changes nothing: every site keeps serving challenges
+through the REST API until you select Ajax under Settings → OpenPorte.
+
+If you selected Ajax and later downgrade to a release before 1.30.0, switch
+back to REST API first and purge your page and CDN caches. If you have already
+downgraded, purge those caches now: older release have no Ajax endpoint, so a
+page cached with the Ajax challenge URL cannot load a challenge.
+
 == Deprecations ==
 
 The following ALTCHA-era identifiers are kept as aliases for backward
@@ -141,7 +157,8 @@ OpenPorte verifies submissions in one of two modes, selected in the settings
 (API Mode):
 
 * Self-hosted (default) — a proof-of-work challenge is issued and verified by
-  your own WordPress site through the REST API. Fully self-contained, with no
+  your own WordPress site, served through the REST API (default) or
+  admin-ajax.php (see **Self-hosted transport**). Fully self-contained, with no
   external service and no additional setup beyond enabling the integrations you
   need.
 * Custom — point the Challenge URL at your own ALTCHA-compatible backend (for
@@ -178,9 +195,87 @@ the widget and visitors still have to tick it, but nothing checks the result on
 the server — a bot posting directly to the form's endpoint is not stopped. See
 **Supported Integrations** for the list.
 
-== REST API ==
+= The widget cannot load a challenge for visitors. What should I check? =
 
-This plugin requires the WordPress REST API. If you are using any "Disable REST API" plugins, ensure that the endpoint `/altcha/v1/challenge` (marked for deprecation) and `/openporte/v1/challenge` are allowed.
+Usually a security or optimization plugin blocks the REST API for logged-out
+visitors; the browser console then shows an error such as `Server responded
+with 401` or `Unexpected token '<'`. Check by hand:
+
+1. Open a private browser window, so you are logged out.
+2. Open `/wp-json/openporte/v1/challenge` on your site (with plain permalinks:
+   `/?rest_route=/openporte/v1/challenge`). A working endpoint shows a short
+   JSON text with `algorithm`, `challenge`, `maxnumber`, `salt` and
+   `signature`. An error, a login page, a redirect or an HTML page means it is
+   blocked for visitors.
+3. If it is blocked, open `/wp-admin/admin-ajax.php?action=openporte_challenge`
+   the same way. If that one works, set **Self-hosted transport** to Ajax under
+   Settings → OpenPorte and save. You can also allow `/openporte/v1/challenge`
+   in the blocking plugin and keep REST API.
+4. Still logged out, open a page with a protected form, solve the widget and
+   submit it. If your forms are also used by logged-in visitors, test once
+   more as a subscriber or customer.
+
+Ajax is not a universal fix either. Plugins that keep visitors out of wp-admin
+("hide" or "lock down" wp-admin, membership plugins) can also block
+`admin-ajax.php`, sometimes only for logged-in subscribers and customers. If
+Ajax fails too, stay on REST API and allow `/openporte/v1/challenge` in the
+plugin that blocks it.
+
+After switching, purge any page or CDN cache: cached pages still contain the
+old challenge URL. Switching does not help a form plugin that submits through
+the REST API itself (Contact Form 7, for example): it still needs the REST API
+for its own submissions.
+
+= Logins or forms fail on a site using LiteSpeed Cache. What can I do? =
+
+LiteSpeed Cache caches REST API responses by default and ignores the
+"do not cache" headers OpenPorte sends, so every visitor gets the same
+challenge: logins and protected forms fail after five uses (the Replay limit)
+and for everyone once that challenge expires. This is fixed in 1.30.1. Until
+you can update, use either workaround:
+
+1. Set **Self-hosted transport** to Ajax under Settings → OpenPorte, or
+2. in LiteSpeed Cache → Cache → Excludes → Do Not Cache URIs, add
+   `/wp-json/openporte/`.
+
+Then run LiteSpeed Cache → Purge All once: the stale challenge stays cached
+until it is purged. If you are already locked out, purge the cache from your
+hosting panel or with WP-CLI (`wp litespeed-purge all`), log in, and apply one
+of the workarounds.
+
+= Will deleting the plugin remove my settings? =
+
+By default, yes: deleting OpenPorte from the Plugins page permanently removes
+all of its settings, including the shared secret. Deactivating it removes
+nothing. To keep your configuration for a later reinstall, switch on **Keep
+settings when the plugin is deleted** under Settings → OpenPorte → Data and
+save before deleting the plugin. Temporary data such as replay counters is
+removed either way, and the settings of the original ALTCHA Spam Protection
+plugin are never touched.
+
+== Self-hosted transport (REST API or Ajax) ==
+
+In Self-hosted mode the widget fetches each challenge from your own site. The
+**Self-hosted transport** setting (Settings → OpenPorte, below API Mode) chooses
+which endpoint serves it:
+
+* REST API (default): `/wp-json/openporte/v1/challenge`, or
+  `/?rest_route=/openporte/v1/challenge` with plain permalinks.
+* Ajax: `/wp-admin/admin-ajax.php?action=openporte_challenge`.
+
+Both serve the same challenge, are verified the same way, and stay available
+whichever one is selected. The deprecated `/wp-json/altcha/v1/challenge` alias
+is still served too. In Custom API mode all of them refuse with an error
+instead: your backend issues the challenges there.
+
+Keep REST API unless a security plugin blocks the REST API for logged-out
+visitors; then either allow `/openporte/v1/challenge` in that plugin, or switch
+to Ajax. If `admin-ajax.php` is blocked for visitors instead, stay on REST API.
+OpenPorte does not test this automatically: a check from the server cannot see
+firewall, CDN or browser-side rules. See the FAQ for how to check by hand.
+
+On multisite, each site has its own transport setting; a site where it was
+never saved uses the REST API.
 
 == Supported Integrations ==
 
@@ -214,6 +309,23 @@ All source code for the plugin, and the ALTCHA widget is available on GitHub. In
 5. Floating UI Captcha
 
 == Changelog ==
+
+= 1.30.0 =
+
+* Security: solved challenges are now always refused once expired; until now, a submitted challenge could be altered so that its expiry was ignored. Present since ALTCHA Spam Protection 0.3.2.
+* Security: login protection now checks the challenge before the password, so password guessing can no longer skip it, and the error no longer reveals whether a guessed password was right. Present since ALTCHA Spam Protection 0.3.2.
+* Security: on sites running WooCommerce, WordPress login and password-reset protection can no longer be skipped with a forged WooCommerce form field. Present since ALTCHA Spam Protection 1.13.1.
+* Security: with the CoBlocks integration switched off, OpenPorte no longer overrides the CoBlocks form's own reCAPTCHA check. Present since ALTCHA Spam Protection 1.23.0.
+* Security: in Custom API mode, the site's own challenge endpoints no longer issue challenges, which let bots bypass the backend's rules; they now answer with an error. Present since ALTCHA Spam Protection 1.21.0. After switching a site to Custom mode, purge page caches.
+* Security: in Custom API mode, a solved challenge from a backend whose salts do not end with "&" can no longer be reused after it expires; the settings-page backend check now warns about such a backend, so it can be updated. Present since ALTCHA Spam Protection 1.21.0.
+* Added a Self-hosted transport setting to serve challenges through the REST API (default) or admin-ajax.php, for sites whose security plugin blocks the REST API for visitors. Thanks to @factor11 for the report and workaround.
+* Added a "Keep settings when the plugin is deleted" option (Settings → OpenPorte → Data), so OpenPorte can be removed and reinstalled without losing its configuration. It is off by default: deleting the plugin still removes all of its settings unless you switch it on.
+* Shared secret actions now use inline WordPress SVG icons inside the field, with accessible labels, copy feedback, and visible keyboard focus.
+* Fixed the "Settings saved." message appearing twice on the OpenPorte settings page.
+* Fixed the Elementor integration ending the whole request when Elementor Pro's form fields are missing. Present since ALTCHA Spam Protection 1.4.0.
+* Fixed Expiration and Replay limit being saved as 0 when "Custom" was submitted without a value; the stored value is now kept. Present since OpenPorte 1.28.0.
+* For developers: the `openporte_replay_limit` filter keeps its existing hook/context as the second argument and adds the form surface as the third (`wordpress_login`, `woocommerce_login`, `wordpress_comments`, `contact_form_7`, …), so a site can set a stricter limit on one form than another. The actual running hook is the fourth argument; existing login filters still receive `authenticate` at the earlier login gate. `verify()` accepts the surface as an optional third argument.
+* Translations: 14 fully translated languages updated for the new and changed settings strings.
 
 = 1.29.1 =
 
@@ -459,3 +571,5 @@ Co-contributors: Mistral (AI), Claude (AI), GPT-OSS (AI).
 
 = 0.1.0 =
 * First version
+
+wp-rankings verification string: [https://wp-rankings.com/plugins/openporte](https://wp-rankings.com/plugins/openporte)
