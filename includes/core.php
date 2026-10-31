@@ -133,7 +133,7 @@ class OpenPortePlugin
   public static $replay_ttl_fallback = 14400;
 
   /**
-   * Furthest ahead, in seconds, that a proof-of-work token may expire.
+   * Furthest ahead, in seconds, that a token may expire.
    *
    * A salt that does not end with the `&` delimiter lets a solved challenge
    * be re-split without breaking its signature. That can only append digits
@@ -148,10 +148,30 @@ class OpenPortePlugin
    * counter outlives it on both replay stores. Never lower it below the
    * self-hosted Expiration maximum.
    *
+   * Server-signature tokens are held to the same horizon, so no token the
+   * crypto gate accepts can outlive its reuse counter on either store.
+   *
    * @since 1.30.0
+   * @since 1.30.1 Also applies to server-signature tokens.
    * @var int
    */
   public static $expires_horizon = 86400;
+
+  /**
+   * Longest submitted token, in bytes, that verification will decode.
+   *
+   * Checked before the token is hashed, base64-decoded or JSON-parsed, so
+   * verifying an oversized submission costs a length comparison. (The
+   * integrations' sanitize_text_field() pass still runs before verify(),
+   * bounded only by PHP's post_max_size.) Genuine
+   * tokens are far below it: about 580 bytes for a SHA-512 proof of work,
+   * under 900 for a server-signature token carrying extra verification
+   * fields.
+   *
+   * @since 1.30.1
+   * @var int
+   */
+  public static $payload_max_bytes = 4096;
 
   /**
    * Self-hosted challenge transports, in settings-page order.
@@ -750,10 +770,22 @@ class OpenPortePlugin
    * Tokens are base64(JSON). Decoding defensively here lets the verify methods
    * bail out before reading properties, instead of emitting PHP warnings
    * ("Attempt to read property … on null/false") on every junk submission.
+   *
+   * @since 1.27.2
+   * @since 1.30.1 Refuses a token longer than $payload_max_bytes.
+   *
+   * @param mixed $payload The submitted token.
+   * @return object|null The decoded payload, or null if it is malformed or
+   *                     oversized.
    */
   private function decode_payload($payload)
   {
     if (!is_string($payload) || $payload === '') {
+      return null;
+    }
+    // verify() checks the length too, before it hashes the token; this copy
+    // covers the deprecated primitives called directly.
+    if (strlen($payload) > OpenPortePlugin::$payload_max_bytes) {
       return null;
     }
     // base64_decode() here only parses the token's transport encoding (the
@@ -1189,6 +1221,8 @@ class OpenPortePlugin
    *               for the rest of the request.
    * @since 1.30.0 Added the `$context` parameter (the form surface), passed
    *               as argument three to the openporte_replay_limit filter.
+   * @since 1.30.1 Refuses a token longer than $payload_max_bytes before
+   *               hashing it.
    *
    * @param string      $payload  The base64-encoded token from the widget.
    * @param string|null $hmac_key The HMAC key; falls back to the configured secret.
@@ -1202,6 +1236,12 @@ class OpenPortePlugin
       $hmac_key = $this->get_secret();
     }
     if (empty($payload) || empty($hmac_key)) {
+      return $this->emit_verify_result(false);
+    }
+    // Refuse an oversized token before hashing it for the memo below: no
+    // genuine token comes near the limit, and it is the only work here whose
+    // cost the submitter controls. Not memoised, which would need that hash.
+    if (strlen((string) $payload) > OpenPortePlugin::$payload_max_bytes) {
       return $this->emit_verify_result(false);
     }
     // Memo on the submitted bytes: the cheapest short-circuit for the common
@@ -1283,11 +1323,14 @@ class OpenPortePlugin
    * @since 1.16.0
    * @since 1.29.0 Deprecated for direct use — call verify(), which adds the
    *               replay protection this primitive deliberately does not have.
+   * @since 1.30.1 Requires `verified` (`true` or `1`) and an `expire` that
+   *               lies in the future, within $expires_horizon.
    * @deprecated 1.29.0 Use verify() instead; removal is scheduled for 2.0.
    *
    * @param string      $payload  The base64-encoded token from the widget.
    * @param string|null $hmac_key The HMAC key; falls back to the configured secret.
-   * @return bool True if the payload is signed, unexpired and marked verified.
+   * @return bool True if the payload is signed, marked verified, and carries
+   *              an expiry that is neither past nor beyond the horizon.
    */
   public function verify_server_signature($payload, $hmac_key = null)
   {
@@ -1316,26 +1359,28 @@ class OpenPortePlugin
     if (!($alg_ok && $signature_ok)) {
       return false;
     }
-    // The spam-filter classification is gone (issue #6), but expire/verified
-    // are protocol-level validity checks, not spam plumbing. Mirror the ALTCHA
-    // reference (verified === true && expire > now): a signed server payload is
-    // only valid while unexpired and explicitly verified — without the expire
-    // check a once-valid token could be replayed forever. Each check applies
-    // only when the backend supplies the field, so a minimal custom backend
-    // that omits them keeps working.
+    // Mirror the ALTCHA reference (verified === true && expire > now). Both
+    // fields are required: the bundled widget never produces this payload, so
+    // the only backends affected are custom ones, and a signed payload without
+    // an expiry would stay acceptable forever. Only an explicit true counts;
+    // any other value, or none, is refused.
     $verification = array();
     parse_str($data->verificationData, $verification);
-    // Read through payload_expires() so the crypto gate and the reuse
-    // counter's lifetime come from the very same number.
-    $expire = $this->payload_expires($data);
-    if ($expire > 0 && $expire < time()) {
+    if (!isset($verification['verified'])
+      || !in_array($verification['verified'], array('true', '1'), true)) {
       return false;
     }
-    if (isset($verification['verified'])) {
-      $verified_flag = strtolower((string) $verification['verified']);
-      if (in_array($verified_flag, array('', '0', 'false', 'no'), true)) {
-        return false;
-      }
+    // Read through payload_expires() so the crypto gate and the reuse
+    // counter's lifetime come from the very same number. A missing or
+    // non-numeric expire reads as 0, which is in the past: refused here too.
+    $expire = $this->payload_expires($data);
+    if ($expire < time()) {
+      return false;
+    }
+    // Same horizon as verify_solution(): it keeps every accepted token inside
+    // the reuse counter's 30-day object-cache cap.
+    if ($expire > time() + OpenPortePlugin::$expires_horizon) {
+      return false;
     }
     return true;
   }
@@ -1614,15 +1659,45 @@ function openporte_challenge_unavailable()
 }
 
 /**
+ * Tell page-caching plugins not to store the current challenge response.
+ *
+ * A cached challenge is handed to every visitor: each solves the same one,
+ * so the replay limit refuses it after a few submissions, and once it
+ * expires every protected form fails until the cache is purged (#133).
+ * Our Cache-Control header is not enough on its own: LiteSpeed Cache caches
+ * REST responses by default, for seven days, and decides through its own
+ * X-LiteSpeed-Cache-Control header instead. DONOTCACHEPAGE is the
+ * convention most page-caching plugins honour, LiteSpeed Cache included;
+ * litespeed_control_set_nocache is LiteSpeed Cache's own API. Both are inert
+ * when no such plugin is active.
+ *
+ * Runs on the refusal paths too: a cached Custom-mode 403 would outlive a
+ * switch back to Self-hosted mode.
+ *
+ * @since 1.30.1
+ */
+function openporte_prevent_page_caching()
+{
+  if (!defined('DONOTCACHEPAGE')) {
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- The shared constant page-caching plugins read; a prefixed name would be ignored.
+    define('DONOTCACHEPAGE', true);
+  }
+  // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- LiteSpeed Cache's own API hook, invoked rather than defined here.
+  do_action('litespeed_control_set_nocache', 'OpenPorte challenge');
+}
+
+/**
  * REST endpoint serving a self-hosted challenge.
  *
  * @since 1.26.3
  * @since 1.30.0 Refuses with a 403 error in Custom API mode.
+ * @since 1.30.1 Opts out of page caches, see openporte_prevent_page_caching().
  *
  * @return WP_REST_Response|WP_Error The challenge, or the Custom-mode refusal.
  */
 function openporte_generate_challenge_endpoint()
 {
+  openporte_prevent_page_caching();
   $unavailable = openporte_challenge_unavailable();
   if ($unavailable !== null) {
     return new WP_Error($unavailable['code'], $unavailable['message'], array('status' => $unavailable['status']));
@@ -1663,9 +1738,14 @@ add_action(
  * endpoint's error (see openporte_challenge_unavailable()).
  *
  * @since 1.30.0
+ * @since 1.30.1 Opts out of page caches, see openporte_prevent_page_caching().
  */
 function openporte_generate_challenge_ajax_endpoint()
 {
+  // LiteSpeed Cache leaves admin-ajax alone unless an admin lists this
+  // action under its AJAX cache TTL setting; this keeps the action uncached
+  // even then, and keeps both transports under the same policy.
+  openporte_prevent_page_caching();
   // Set explicitly for parity with the REST endpoint across the whole
   // supported floor: admin-ajax.php already calls nocache_headers(), but
   // cores before 6.8 do not include no-store for anonymous visitors.

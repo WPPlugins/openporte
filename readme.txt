@@ -1,6 +1,6 @@
 === OpenPorte Spam Protection ===
 Tags: captcha, security, anti-spam, gdpr, protect
-Stable tag: 1.30.0
+Stable tag: 1.30.1
 Requires at least: 5.6
 Requires PHP: 8.0
 Tested up to: 7.1
@@ -8,12 +8,12 @@ License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Contributors: huygens-25
 
-Stop spam without CAPTCHAs. Proof-of-Work protection for your site. Open-source, self-hosted, privacy-first.
+Stop spam without CAPTCHAs: a Proof-of-Work anti-spam check for your forms and logins. Open-source, self-hosted, privacy-first.
 
 == Description ==
 
-OpenPorte is a free and open-source plugin that protects WordPress forms
-from spam using a lightweight Proof-of-Work challenge instead of CAPTCHAs.
+OpenPorte is a free and open-source anti-spam plugin that protects WordPress
+forms from spam using a lightweight Proof-of-Work challenge instead of CAPTCHAs.
 The goal is to make spam expensive for bots while keeping the experience almost
 invisible for legitimate visitors and respecting their privacy.
 
@@ -29,7 +29,7 @@ Some highlights:
 - CAPTCHA-free spam protection
 - Fully open source (GPL)
 - Self-hosted – no mandatory external service
-- Designed to be accessible and privacy-friendly
+- Designed to be accessible and privacy-friendly: no cookies and no tracking, which keeps GDPR compliance simple
 - Compatible with existing ALTCHA integrations
 - Easy migration for users of ALTCHA Spam Protection v1 (≤ 1.26.3)
 
@@ -70,6 +70,11 @@ See the Deprecations section for the full list of compatibility aliases and
 what they map to.
 
 == Upgrade Notice ==
+
+= 1.30.1 =
+Security release; please update. Gravity Forms: move the OpenPorte field of a
+multi-page form to its last page, or the form refuses submissions. LiteSpeed
+Cache: purge your page cache once after updating (LiteSpeed Cache → Purge All).
 
 = 1.30.0 =
 Security release: fixes to challenge expiry, login protection and several
@@ -195,6 +200,26 @@ the widget and visitors still have to tick it, but nothing checks the result on
 the server — a bot posting directly to the form's endpoint is not stopped. See
 **Supported Integrations** for the list.
 
+= Does login protection also cover XML-RPC and the REST API? =
+
+No. The WordPress and WooCommerce login protection covers the login forms:
+`wp-login.php`, WooCommerce's My Account login and any form that signs in
+through WordPress's own login function. Logins through XML-RPC (`xmlrpc.php`)
+and REST API authentication with application passwords are deliberately left
+alone, because the apps and services that use them cannot solve a challenge.
+An attacker can try passwords there without meeting the widget.
+
+If your site does not need them:
+
+1. Disable XML-RPC authentication, with a security plugin or with
+   `add_filter( 'xmlrpc_enabled', '__return_false' );`.
+2. Disable application passwords, with
+   `add_filter( 'wp_is_application_passwords_available', '__return_false' );`.
+
+OpenPorte does not limit login attempts or add two-factor authentication. Use a
+dedicated plugin for those; it also protects XML-RPC and the REST API where you
+keep them.
+
 = The widget cannot load a challenge for visitors. What should I check? =
 
 Usually a security or optimization plugin blocks the REST API for logged-out
@@ -229,19 +254,21 @@ for its own submissions.
 = Logins or forms fail on a site using LiteSpeed Cache. What can I do? =
 
 LiteSpeed Cache caches REST API responses by default and ignores the
-"do not cache" headers OpenPorte sends, so every visitor gets the same
-challenge: logins and protected forms fail after five uses (the Replay limit)
-and for everyone once that challenge expires. This is fixed in 1.30.1. Until
-you can update, use either workaround:
+"do not cache" headers OpenPorte sends, so with OpenPorte 1.30.0 or older every
+visitor gets the same challenge: logins and protected forms fail after five
+uses (the Replay limit) and for everyone once that challenge expires.
+
+Since 1.30.1, OpenPorte tells LiteSpeed Cache not to cache its challenges.
+Update, then run LiteSpeed Cache → Purge All once: a challenge cached before
+the update stays cached until it is purged. If you cannot update yet, use
+either workaround, then purge:
 
 1. Set **Self-hosted transport** to Ajax under Settings → OpenPorte, or
 2. in LiteSpeed Cache → Cache → Excludes → Do Not Cache URIs, add
    `/wp-json/openporte/`.
 
-Then run LiteSpeed Cache → Purge All once: the stale challenge stays cached
-until it is purged. If you are already locked out, purge the cache from your
-hosting panel or with WP-CLI (`wp litespeed-purge all`), log in, and apply one
-of the workarounds.
+If you are already locked out, purge the cache from your hosting panel or with
+WP-CLI (`wp litespeed-purge all`) and log in.
 
 = Will deleting the plugin remove my settings? =
 
@@ -271,6 +298,11 @@ instead: your backend issues the challenges there.
 Keep REST API unless a security plugin blocks the REST API for logged-out
 visitors; then either allow `/openporte/v1/challenge` in that plugin, or switch
 to Ajax. If `admin-ajax.php` is blocked for visitors instead, stay on REST API.
+The same applies when a page cache or CDN stores the REST API's responses
+(opening the challenge URL twice, logged out, shows the same challenge): exclude
+`/openporte/v1/challenge` from it, or switch to Ajax. Since 1.30.1 the challenge
+endpoints already opt out of LiteSpeed Cache and of caching plugins that honour
+`DONOTCACHEPAGE`.
 OpenPorte does not test this automatically: a check from the server cannot see
 firewall, CDN or browser-side rules. See the FAQ for how to check by hand.
 
@@ -305,10 +337,21 @@ All source code for the plugin, and the ALTCHA widget is available on GitHub. In
 1. Friction-less Captcha without puzzles
 2. Configuration
 3. Protection on the login page
-4. Protection with WPForms
+4. Protection with WooCommerce
 5. Floating UI Captcha
 
 == Changelog ==
+
+= 1.30.1 =
+
+* Security: in Gravity Forms, an OpenPorte field placed before the last page of a multi-page form was not checked when the form was submitted. Such a form now refuses submissions until the field is moved to the last page; the form editor shows a notice on the field. Present since ALTCHA Spam Protection 0.3.2.
+* Security hardening: a server-signed verification payload from a custom backend is now accepted only when it is marked verified and carries an expiry no more than a day ahead; a backend that omits either field has its payloads refused. The bundled widget does not use these payloads.
+* Security hardening: a submitted verification token longer than 4 KiB is now refused before it is decoded. Genuine tokens are well under 1 KiB.
+* Fixed logins and protected forms failing on sites using LiteSpeed Cache, which caches REST API responses by default: every visitor got the same challenge, refused after five uses by the replay limit and for everyone once it expired. Challenge responses now tell page-caching plugins not to store them. After updating, purge the page cache once. Present since ALTCHA Spam Protection 0.3.2. Thanks to Nico (@gooloode) for the report.
+* The Self-hosted transport setting's help now names page caches and CDNs that store REST API responses as a reason to switch to Ajax.
+* Docs: new screenshots of the current widget, settings page, login protection, WooCommerce and Floating UI, and a clearer plugin description.
+* Docs: a new FAQ entry explains that login protection does not cover XML-RPC or REST API authentication, and how to turn those off when a site does not need them.
+* Translations: 14 fully translated languages updated for the new and changed strings.
 
 = 1.30.0 =
 
